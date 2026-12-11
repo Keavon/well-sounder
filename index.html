@@ -391,7 +391,7 @@ catch(err){if(ctx)ctx.close();note('I couldn\'t read that file as audio. Try a W
 
 $('demo').onclick=()=>{if(busy)return;readInputs();busy=true;setBusy();note('');const depth=187.3,rt=2*depth*FT/c(),iv=interval();
 const s=W.synth({sr:48000,lat:0.137,pings:S.pings,interval:iv,ping:S.ping,noise:S.ping==='tap'?0.002:0.01,pipeLP:900,echoes:[[2*6*FT/c(),0.06],[2*31*FT/c(),0.003],[rt,0.008],[2*rt,0.001]],seed:Date.now()%100000+1});
-status('Simulated well: water placed at 187.3 ft, a casing joint at 31 ft.');finish(s.x,s.sr,S.pings,'Simulated well')};
+for(let i=0;i<s.x.length;i++)s.x[i]*=0.4;status('Simulated well: water placed at 187.3 ft, a casing joint at 31 ft.');finish(s.x,s.sr,S.pings,'Simulated well')};
 
 $('cands').onclick=e=>{const b=e.target.closest('button');if(!b||!R)return;R.choice=R.cands[+b.dataset.i].j;P=W.refine(R);render()};
 

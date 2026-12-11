@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Well depth by echo</title>
-<meta name="claude:search" content="A phone tool that measures the depth to water in a well by sound. It plays a short chirp down the pipe, listens for the echo off the water, and averages many pings into one depth in feet and meters. It corrects the speed of sound for air temperature, humidity and pressure, and shows the echo on a plot. Also called an acoustic well sounder or echo depth meter.">
+<meta name="claude:search" content="A phone tool that measures the depth to water in a well by sound. It plays a low sweep down the pipe, or listens to taps on a funnel, finds the echo off the water, and averages many pings into one depth in feet and meters. It corrects the speed of sound for air temperature and humidity, shows the echo on a plot, and has a tap test to find which phone microphone is in use. Also called an acoustic well sounder or echo depth meter.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
 <style>
@@ -53,6 +53,11 @@ details summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;alig
 .seg{display:inline-flex;border-radius:10px;overflow:hidden;box-shadow:inset 0 0 0 2px var(--line)}
 .seg button{box-shadow:none;border-radius:0;min-height:46px;padding:8px 14px}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.prompt{font-size:clamp(22px,6vw,30px);font-weight:800;font-stretch:110%;line-height:1.2;margin:10px 0 0;min-height:1.2em}
+.prompt.flash{color:var(--water)}
+.mt{width:100%;border-collapse:collapse;font-size:15px;margin-top:10px}
+.mt th,.mt td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}
+.mt th{color:var(--mute);font-weight:600}
 @media(prefers-reduced-motion:reduce){.prog i{transition:none}}
 </style>
 </head>
@@ -70,8 +75,17 @@ details summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;alig
   </div>
 </div>
 
+<label style="margin-bottom:12px">Sound to send
+  <select id="ping">
+    <option value="low">Low sweep, 150 to 700 Hz (best for deep, narrow pipes)</option>
+    <option value="mid">Mid sweep, 300 to 1500 Hz</option>
+    <option value="orig">Short chirp, 500 to 3500 Hz (shallow wells)</option>
+    <option value="tap">Your taps on the funnel (no sound from the phone)</option>
+  </select>
+</label>
 <button class="go" id="go">Start pinging</button>
 <div class="prog" aria-hidden="true"><i id="bar"></i></div>
+<p class="prompt" id="prompt" aria-live="assertive"></p>
 <p class="small mute" id="status" aria-live="polite" style="margin-top:8px">Hold the bottom edge of the phone over the open pipe, volume all the way up.</p>
 <div class="note" id="note" role="status"></div>
 
@@ -104,7 +118,7 @@ details summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;alig
   <details style="margin-top:8px">
     <summary>More settings</summary>
     <div class="grid">
-      <label>Pings per run<select id="pings"><option>5</option><option>10</option><option>15</option><option>20</option><option>30</option></select></label>
+      <label>Pings per run<select id="pings"><option>5</option><option>10</option><option>15</option><option>20</option><option>30</option><option>40</option></select></label>
       <label>Deepest to look (ft)<input id="maxFt" type="number" inputmode="decimal" min="20" step="10"></label>
       <label>Ignore closer than (ft)<input id="minFt" type="number" inputmode="decimal" min="1" step="1"></label>
       <label>Phone height above top of casing (ft)<input id="offFt" type="number" inputmode="decimal" step="0.1"></label>
@@ -117,8 +131,20 @@ details summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;alig
 </div>
 
 <section>
+  <h2>Microphone</h2>
+  <div class="grid">
+    <label>Input<select id="dev"><option value="">Default microphone</option></select></label>
+    <label>Channel to use<select id="ch"><option value="mix">Mix all channels</option><option value="0">Channel 1</option><option value="1">Channel 2</option></select></label>
+  </div>
+  <p class="small mute" id="micinfo" style="margin-top:10px">The app asks the browser to turn off echo cancellation, noise suppression and auto gain. What the browser actually allowed shows here after the first run.</p>
+  <button id="mic">Find which mic is listening</button>
+  <p class="small mute" style="margin-top:8px">Gently tap the top edge, the bottom edge and the back of the phone when asked, three taps each. The loudest spot is the mic in use: put that end deepest in the funnel.</p>
+  <div id="micres"></div>
+</section>
+
+<section>
   <h2>Record with another app</h2>
-  <p class="small mute">Use this to measure with a separate recorder. Start a recording (Voice Memos, or a second phone held at the pipe), tap Play pings, then load the recording here. Times are measured from each ping to its own echo inside the recording, so any recorder works. If your phone stops recording when the pings play, record with a second phone.</p>
+  <p class="small mute">Use this to measure with a separate recorder. Start a recording (Voice Memos, or a second phone held at the pipe), tap Play pings, then load the recording here. Times are measured from each ping to its own echo inside the recording, so any recorder works. A recording of taps on the funnel works too: choose "Your taps" above before loading it.</p>
   <div class="row">
     <button id="play">Play pings</button>
     <span class="filebtn">Load a recording<input id="file" type="file" accept="audio/*,video/*,.m4a,.wav,.mp3,.caf,.aac"></span>
@@ -134,9 +160,21 @@ details summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;alig
 </section>
 
 <section>
+  <h2>Why a low sweep</h2>
+  <ul class="small">
+    <li>High pitches fade fast in a pipe and bounce off joints, wiring and the narrow port. Low pitches travel far and slip through a small opening, which is why a tap on the funnel works.</li>
+    <li>Commercial well sounders keep the wavelength at least three times the pipe width, which means staying under about 700 Hz in a 6 inch casing.</li>
+    <li>A phone speaker is weak below about 150 Hz, so the sweep spends extra time on its low notes, and each one lasts half a second to put more energy down the pipe. The app then squeezes the echo back into a sharp peak.</li>
+    <li>If the sweep still finds nothing, try "Your taps": a firm tap carries the most low end of anything you can make by hand.</li>
+  </ul>
+</section>
+
+<section>
   <h2>Tips</h2>
   <ul class="small">
     <li>Switch the pump off and keep things quiet. Each ping waits long enough for its echo to die away.</li>
+    <li>Seal the phone into the funnel as well as you can, with the mic in use pointing down the throat.</li>
+    <li>If the note says the mic was overloaded, turn the volume down a step: a clipped recording blurs the echo.</li>
     <li>The phone measures from its own ping as its microphone hears it, so speaker and microphone delays cancel out.</li>
     <li>Pipe joints, the pump and the pitless adapter can echo too. The water is usually the strongest clear echo, and the deepest one worth trusting.</li>
     <li>Depth = speed of sound × round trip ÷ 2, measured from the phone, minus the phone height you enter.</li>
@@ -150,68 +188,107 @@ const W=(()=>{
 function fft(re,im,inv){const n=re.length;for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
 for(let len=2;len<=n;len<<=1){const h=len>>1,a=(inv?2:-2)*Math.PI/len;for(let k=0;k<h;k++){const cr=Math.cos(a*k),ci=Math.sin(a*k);for(let i=k;i<n;i+=len){const v=i+h,xr=re[v]*cr-im[v]*ci,xi=re[v]*ci+im[v]*cr;re[v]=re[i]-xr;im[v]=im[i]-xi;re[i]+=xr;im[i]+=xi}}}
 if(inv)for(let i=0;i<n;i++){re[i]/=n;im[i]/=n}}
-const F0=500,F1=3500,DUR=0.04;
-function chirpAt(sr,t0,amp,out,lp){/* adds a chirp starting at time t0 (s, fractional) into out */const n=Math.ceil(DUR*sr)+2,k=(F1-F0)/DUR,s0=Math.floor(t0*sr);for(let i=0;i<n;i++){const j=s0+i;if(j<0||j>=out.length)continue;const t=j/sr-t0;if(t<0||t>DUR)continue;const u=t/DUR,w=u<.15?.5-.5*Math.cos(Math.PI*u/.15):u>.85?.5-.5*Math.cos(Math.PI*(1-u)/.15):1;out[j]+=amp*w*Math.sin(2*Math.PI*(F0*t+k*t*t/2))}return out}
-function chirp(sr){return chirpAt(sr,0,1,new Float32Array(Math.ceil(DUR*sr)+1))}
-function matched(x,t){/* analytic matched filter, overlap-save; out[l] ~ sum x[l+k]t[k] */const M=t.length,G=4096,L=x.length;let N=1<<16;while(N<4*(M+2*G))N<<=1;const step=N-M-2*G,re=new Float32Array(L),im=new Float32Array(L),Tr=new Float64Array(N),Ti=new Float64Array(N);let e=0;for(let i=0;i<M;i++){Tr[i]=t[i];e+=t[i]*t[i]}fft(Tr,Ti,false);const br=new Float64Array(N),bi=new Float64Array(N),h=N/2;
+const PINGS={low:{f0:150,f1:700,dur:0.5,log:true},mid:{f0:300,f1:1500,dur:0.3,log:true},orig:{f0:500,f1:3500,dur:0.04,log:false}};
+function sweepAt(sr,t0,amp,out,p){/* adds one sweep starting at t0 seconds (fractional) into out */const n=Math.ceil(p.dur*sr)+2,s0=Math.floor(t0*sr),fade=Math.min(.15*p.dur,.01),L=p.log?p.dur/Math.log(p.f1/p.f0):0,k=(p.f1-p.f0)/p.dur;
+for(let i=0;i<n;i++){const j=s0+i;if(j<0||j>=out.length)continue;const t=j/sr-t0;if(t<0||t>p.dur)continue;const w=t<fade?.5-.5*Math.cos(Math.PI*t/fade):t>p.dur-fade?.5-.5*Math.cos(Math.PI*(p.dur-t)/fade):1;
+const ph=p.log?2*Math.PI*p.f0*L*(Math.exp(t/L)-1):2*Math.PI*(p.f0*t+k*t*t/2);out[j]+=amp*w*Math.sin(ph)}return out}
+function sweep(sr,p){return sweepAt(sr,0,1,new Float32Array(Math.ceil(p.dur*sr)+1),p)}
+function tapAt(sr,t0,amp,out){/* a knuckle tap on a funnel: a few fast-decaying tones */const n=Math.round(.03*sr),s0=Math.floor(t0*sr);for(let i=0;i<n+1;i++){const j=s0+i;if(j<0||j>=out.length)continue;const t=j/sr-t0;if(t<0)continue;
+out[j]+=amp*(Math.exp(-t/.004)*Math.sin(2*Math.PI*230*t)+.6*Math.exp(-t/.0015)*Math.sin(2*Math.PI*870*t+1)+.4*Math.exp(-t/.0006)*Math.sin(2*Math.PI*2100*t+2))}return out}
+function matched(x,t,band,sr){/* analytic pulse-compression filter, overlap-save: inverse of the ping inside its band with a Blackman-Harris taper, so far sidelobes stay ~90 dB down */const M=t.length,G=4096,L=x.length;let N=1<<16;while(N<4*(M+2*G))N<<=1;const step=N-M-2*G,re=new Float32Array(L),im=new Float32Array(L),Tr=new Float64Array(N),Ti=new Float64Array(N),h=N/2;for(let i=0;i<M;i++)Tr[i]=t[i];fft(Tr,Ti,false);
+const Hr=new Float64Array(N),Hi=new Float64Array(N),k0=Math.max(1,Math.floor(band[0]*N/sr)),k1=Math.min(h-1,Math.ceil(band[1]*N/sr));let mx=0;for(let k=k0;k<=k1;k++)mx=Math.max(mx,Tr[k]*Tr[k]+Ti[k]*Ti[k]);let ws=0;
+for(let k=k0;k<=k1;k++){const u=(k-k0)/(k1-k0),w=.35875-.48829*Math.cos(2*Math.PI*u)+.14128*Math.cos(4*Math.PI*u)-.01168*Math.cos(6*Math.PI*u),d=Tr[k]*Tr[k]+Ti[k]*Ti[k]+1e-3*mx;Hr[k]=2*w*Tr[k]/d;Hi[k]=-2*w*Ti[k]/d;ws+=w}
+const sc=N/ws;const br=new Float64Array(N),bi=new Float64Array(N);
 for(let s=0;s<L;s+=step){const b0=s-G;for(let i=0;i<N;i++){const j=b0+i;br[i]=j>=0&&j<L?x[j]:0;bi[i]=0}fft(br,bi,false);
-for(let k=0;k<N;k++){const f=k===0||k===h?1:k<h?2:0,zr=br[k]*Tr[k]+bi[k]*Ti[k],zi=bi[k]*Tr[k]-br[k]*Ti[k];br[k]=zr*f/e;bi[k]=zi*f/e}fft(br,bi,true);
+for(let k=0;k<N;k++){const zr=br[k]*Hr[k]-bi[k]*Hi[k],zi=br[k]*Hi[k]+bi[k]*Hr[k];br[k]=zr*sc;bi[k]=zi*sc}fft(br,bi,true);
 for(let l=0;l<step&&s+l<L;l++){re[s+l]=br[G+l];im[s+l]=bi[G+l]}}return{re,im}}
 function peaks(env,from,to,minSep,frac,max){from=Math.max(1,from|0);to=Math.min(env.length-1,to|0);let m=0;for(let i=from;i<to;i++)if(env[i]>m)m=env[i];const thr=m*frac,c=[];for(let i=from;i<to;i++)if(env[i]>=thr&&env[i]>env[i-1]&&env[i]>=env[i+1])c.push(i);c.sort((a,b)=>env[b]-env[a]);const out=[];for(const i of c){if(out.every(j=>Math.abs(i-j)>=minSep))out.push(i);if(out.length>=max)break}return out}
 function parab(a,i){if(i<=0||i>=a.length-1)return i;const y0=a[i-1],y1=a[i],y2=a[i+1],d=y0-2*y1+y2;return d?i+.5*(y0-y2)/d:i}
 function median(a){const s=[...a].sort((x,y)=>x-y),n=s.length;return n?(n%2?s[n>>1]:(s[n/2-1]+s[n/2])/2):NaN}
-/* x: mono samples; o: {interval, minRT, maxRT, expected} in seconds */
-function analyze(x,sr,o){const t=chirp(sr),{re,im}=matched(x,t),n=x.length,env=new Float32Array(n);for(let i=0;i<n;i++)env[i]=Math.hypot(re[i],im[i]);
+function pick(avg,o,sr,sep){const lo=Math.round(o.minRT*sr),hi=Math.min(avg.length-1,Math.round(o.maxRT*sr)),floor=median(Array.from(avg.subarray(lo,hi)))||1e-9;
+const cands=peaks(avg,lo,hi,Math.round(sep*sr),.12,4).map(j=>({j,db:20*Math.log10(avg[j]),snr:20*Math.log10(avg[j]/floor)}));return{floor,cands,choice:cands.length?cands[0].j:null}}
+function peakOf(x){let m=0;for(let i=0;i<x.length;i++){const v=Math.abs(x[i]);if(v>m)m=v}return m}
+/* x: mono samples; o: {ping, interval, minRT, maxRT, expected}, times in seconds */
+function analyze(x,sr,o){if(o.ping==='tap')return analyzeTaps(x,sr,o);const p=PINGS[o.ping]||PINGS.low,{re,im}=matched(x,sweep(sr,p),[p.f0,p.f1],sr),n=x.length,env=new Float32Array(n);for(let i=0;i<n;i++)env[i]=Math.hypot(re[i],im[i]);
 const L=Math.round((o.maxRT+0.01)*sr);let d=peaks(env,0,n,Math.round(0.6*o.interval*sr),0.25,o.expected||400).sort((a,b)=>a-b).filter(i=>i+L<n);
 if(!d.length)return{error:'I could not find any pings in the recording.'};
 const ar=new Float64Array(L),ai=new Float64Array(L);for(const i of d){const pr=re[i],pi=im[i],m=pr*pr+pi*pi;for(let j=0;j<L;j++){const a=re[i+j],b=im[i+j];ar[j]+=(a*pr+b*pi)/m;ai[j]+=(b*pr-a*pi)/m}}
 const avg=new Float32Array(L);for(let j=0;j<L;j++)avg[j]=Math.hypot(ar[j],ai[j])/d.length;
-const lo=Math.round(o.minRT*sr),hi=Math.min(L-1,Math.round(o.maxRT*sr));const floor=median(Array.from(avg.subarray(lo,hi)))||1e-9;
-const cands=peaks(avg,lo,hi,Math.round(0.003*sr),0.12,4).map(j=>({j,db:20*Math.log10(avg[j]),snr:20*Math.log10(avg[j]/floor)}));
-const seg0=d[0],raw=x.slice(Math.max(0,seg0-Math.round(.005*sr)),Math.min(n,seg0+L));
-return{sr,d,env,avg,cands,floor,raw,rawOff:Math.min(seg0,Math.round(.005*sr)),choice:cands.length?cands[0].j:null,expected:o.expected}}
+const pre=Math.round(.005*sr),s0=Math.max(0,d[0]-pre);
+return{sr,d,avg,per:d.map(i=>({env:env.subarray(i,i+L),off:parab(env,i)-i})),raw:x.slice(s0,Math.min(n,d[0]+L)),rawOff:d[0]-s0,peak:peakOf(x),...pick(avg,o,sr,Math.max(.003,4/(p.f1-p.f0)))}}
+/* taps: each tap is its own reference. Its spectrum is flattened (Wiener-weighted against the quiet between taps) and turned back into an autocorrelation, where the echo shows as a peak */
+function analyzeTaps(x,sr,o){const n=x.length,e=new Float32Array(n),a=1-Math.exp(-1/(.001*sr));let y=0;for(let i=0;i<n;i++){y+=a*(Math.abs(x[i])-y);e[i]=y}
+const Lseg=Math.round((o.maxRT+.02)*sr),pre=Math.round(.002*sr),gap=Math.round(.05*sr);
+const on=peaks(e,0,n,Math.round(.6*o.interval*sr),.3,o.expected||400).sort((p,q)=>p-q).map(i=>{let j=i;const lim=Math.max(1,i-Math.round(.02*sr));while(j>lim&&e[j]>.2*e[i])j--;return j}).filter(j=>j-pre>=0&&j-pre+Lseg<n);
+if(!on.length)return{error:'I could not find any taps in the recording.'};
+let N=1;while(N<2*Lseg)N<<=1;const h=N/2,k0=Math.max(1,Math.floor(60*N/sr)),k1=Math.min(h-1,Math.ceil(3000*N/sr)),hw=Math.max(2,Math.round(100*N/sr)),fade=Math.round(.005*sr);
+const re=new Float64Array(N),im=new Float64Array(N),cs=new Float64Array(h+2);
+const spec=b=>{re.fill(0);im.fill(0);for(let i=0;i<Lseg;i++)re[i]=x[b+i]*(i>Lseg-fade?(Lseg-i)/fade:1);fft(re,im,false);const P=new Float64Array(h+1);for(let k=0;k<=h;k++)P[k]=re[k]*re[k]+im[k]*im[k];return P};
+const smooth=P=>{for(let k=0;k<=h;k++)cs[k+1]=cs[k]+P[k];const S=new Float64Array(h+1);for(let k=0;k<=h;k++){const lo=Math.max(0,k-hw),hi=Math.min(h,k+hw);S[k]=(cs[hi+1]-cs[lo])/(hi-lo+1)}return S};
+/* background noise from quiet stretches before each tap, after the previous tap's echoes have died */
+const Nn=new Float64Array(h+1);let nq=0;on.forEach((s,i)=>{const b=s-pre-gap-Lseg,prevEnd=i?on[i-1]-pre+Lseg+gap:0;if(b>=prevEnd){const P=spec(b);for(let k=0;k<=h;k++)Nn[k]+=P[k];nq++}});
+const NS=nq?smooth(Nn.map(v=>v/nq)):new Float64Array(h+1);
+const toEnv=sp=>{re.fill(0);im.fill(0);for(let k=k0;k<=k1;k++)re[k]=2*sp[k];fft(re,im,true);const v=new Float32Array(Lseg);for(let j=0;j<Lseg;j++)v[j]=Math.hypot(re[j],im[j]);const z=v[0]||1;for(let j=0;j<Lseg;j++)v[j]/=z;return v};
+const sum=new Float64Array(h+1),per=[];
+for(const s of on){const P=spec(s-pre),S=smooth(P),Wt=new Float64Array(h+1);for(let k=k0;k<=k1;k++){const sig=Math.max(0,S[k]-NS[k]),u=Math.min(1,(k-k0)/hw,(k1-k)/hw),t=Math.sin(Math.PI*u/2);Wt[k]=S[k]>0?P[k]*sig/(S[k]*S[k])*t*t:0;sum[k]+=Wt[k]}per.push({env:toEnv(Wt),off:0})}
+const avg=toEnv(sum);
+return{sr,d:on,avg,per,raw:x.slice(on[0]-pre,on[0]-pre+Lseg),rawOff:pre,peak:peakOf(x),...pick(avg,o,sr,.003)}}
 /* per-ping round trips around a chosen echo position (samples after direct) */
-function refine(R){if(R.choice==null)return{rts:[],ok:[]};const{sr,d,env}=R,c=R.choice,w=Math.max(Math.round(.0015*sr),Math.round(.02*c)),rts=[];
-for(const i of d){const di=parab(env,i)-i;let b=-1,bj=0;for(let j=Math.max(1,c-w);j<=c+w;j++)if(env[i+j]>b){b=env[i+j];bj=j}rts.push((parab(env.subarray(i),bj)-di)/sr)}
+function refine(R){if(R.choice==null)return{rts:[],ok:[]};const{sr,per}=R,c=R.choice,w=Math.max(Math.round(.0015*sr),Math.round(.02*c)),rts=[];
+for(const q of per){let b=-1,bj=c;for(let j=Math.max(1,c-w);j<=Math.min(q.env.length-2,c+w);j++)if(q.env[j]>b){b=q.env[j];bj=j}rts.push((parab(q.env,bj)-q.off)/sr)}
 const med=median(rts),mad=median(rts.map(r=>Math.abs(r-med)))*1.4826,tol=Math.max(3*mad,2e-4),ok=rts.filter(r=>Math.abs(r-med)<=tol);
 const m=median(ok),mean=ok.reduce((a,b)=>a+b,0)/ok.length,sd=ok.length>1?Math.sqrt(ok.reduce((a,b)=>a+(b-mean)**2,0)/(ok.length-1)):0;
 return{rts,ok,rt:m,sd,avgRT:parab(R.avg,c)/sr}}
 /* Speed of sound in humid air, Cramer (1993). t degC, rh %, hPa, co2 ppm */
 function speed(tC,rh,hPa,co2){const p=hPa*100,T=tC+273.15,t=tC,f=1.00062+3.14e-8*p+5.6e-7*t*t,psv=Math.exp(1.2378847e-5*T*T-1.9121316e-2*T+33.93711047-6.3431645e3/T),xw=Math.max(0,Math.min(rh,100))/100*f*psv/p,xc=co2*1e-6;
 return 331.5024+0.603055*t-0.000528*t*t+(51.471935+0.1495874*t-0.000782*t*t)*xw+(-1.82e-7+3.73e-8*t-2.93e-10*t*t)*p+(-85.20931-0.228525*t+5.91e-5*t*t)*xc-2.835149*xw*xw-2.15e-13*p*p+29.179762*xc*xc+0.000486*xw*p*xc}
-/* simulated recording for the demo and for tests */
-function synth(o){const sr=o.sr||48000,n=Math.ceil((o.lat+o.pings*o.interval+0.5)*sr),x=new Float32Array(n);let s=o.seed||7;const rnd=()=>(s=(s*16807)%2147483647)/2147483647;
+/* simulated recording for the demo and for tests. o.pipeLP: low-pass the echoes (Hz) the way a long pipe dulls them */
+function synth(o){const sr=o.sr||48000,n=Math.ceil((o.lat+o.pings*o.interval+0.8)*sr),x=new Float32Array(n),ex=new Float32Array(n);let s=o.seed||7;const rnd=()=>(s=(s*16807)%2147483647)/2147483647;
+const add=(t0,amp,out)=>o.ping==='tap'?tapAt(sr,t0,amp,out):sweepAt(sr,t0,amp,out,PINGS[o.ping]||PINGS.low);
 for(let i=0;i<n;i++){const g=Math.sqrt(-2*Math.log(rnd()+1e-12))*Math.cos(2*Math.PI*rnd());x[i]=o.noise*g}
-for(let k=0;k<o.pings;k++){const t0=o.lat+k*o.interval+(rnd()-.5)*0.004;chirpAt(sr,t0,1,x);for(const[rt,a]of o.echoes)chirpAt(sr,t0+rt,a,x)}
-/* smear echoes a little with a one-pole low-pass so they are not perfect copies */let y=0;const out=new Float32Array(n);for(let i=0;i<n;i++){y+=0.6*(x[i]-y);out[i]=y}return{x:out,sr}}
-return{fft,chirp,matched,peaks,analyze,refine,speed,synth,median,F0,F1,DUR}})();
+for(let k=0;k<o.pings;k++){const t0=o.lat+k*o.interval+(rnd()-.5)*(o.ping==='tap'?0.2:0.004),g=o.ping==='tap'?0.5+rnd():1;add(t0,g,x);for(const[rt,a]of o.echoes)add(t0+rt,a*g,ex)}
+if(o.pipeLP){const a=1-Math.exp(-2*Math.PI*o.pipeLP/sr);for(let pass=0;pass<2;pass++){let y=0;for(let i=0;i<n;i++){y+=a*(ex[i]-y);ex[i]=y}}}
+let y=0;const out=new Float32Array(n);for(let i=0;i<n;i++){y+=0.6*(x[i]+ex[i]-y);out[i]=y}return{x:out,sr}}
+/* mic test: tap levels per channel inside [a,b) */
+function tapLevels(chs,sr,a,b){const n=b-a,m=chs.length,e=new Float32Array(n);for(let i=0;i<n;i++){let v=0;for(const c of chs)v=Math.max(v,Math.abs(c[a+i]));e[i]=v}
+const ev=peaks(e,0,n,Math.round(.25*sr),.3,6).sort((p,q)=>p-q);if(!ev.length)return null;const w=Math.round(.005*sr),lv=new Array(m).fill(0),lead=[];
+for(const i of ev){const on=[];for(let c=0;c<m;c++){let pk=0;for(let j=Math.max(0,i-w);j<Math.min(n,i+w);j++)pk=Math.max(pk,Math.abs(chs[c][a+j]));lv[c]+=pk/ev.length;
+let t=Math.max(0,i-3*w);while(t<i+w&&Math.abs(chs[c][a+t])<.3*pk)t++;on.push(t)}if(m>1)lead.push((on[0]-on[1])/sr*1000)}
+return{taps:ev.length,db:lv.map(v=>20*Math.log10(v+1e-9)),lead:lead.length?median(lead):null}}
+return{fft,sweep,PINGS,matched,peaks,analyze,refine,speed,synth,median,tapLevels}})();
 </script>
 
 <script>
 {
 const SRC='<!DOCTYPE html>\n'+document.documentElement.outerHTML;
 const $=id=>document.getElementById(id),FT=0.3048;
-const S={unit:'F',tC:12.8,rh:90,hpa:1013,co2:400,pings:10,maxFt:300,minFt:10,offFt:0};
+const S={unit:'F',tC:12.8,rh:90,hpa:1013,co2:400,pings:20,maxFt:300,minFt:10,offFt:0,ping:'low',dev:'',ch:'mix'};
 try{Object.assign(S,JSON.parse(localStorage.getItem('wellEcho.v1')||'{}'))}catch(e){}
+if(!S.v2){S.v2=1;S.ping='low';S.pings=Math.max(S.pings,20)}
 const save=()=>{try{localStorage.setItem('wellEcho.v1',JSON.stringify(S))}catch(e){}};
 let R=null,P=null,busy=false;
 
 const c=()=>W.speed(S.tC,S.rh,S.hpa,S.co2);
-const interval=()=>Math.max(0.7,2*(2*S.maxFt*FT/330)+0.35);
-const opts=expected=>({interval:interval(),minRT:2*S.minFt*FT/c(),maxRT:2*S.maxFt*FT/c(),expected});
+const spec=()=>W.PINGS[S.ping]||W.PINGS.low;
+const interval=()=>{const rt=2*S.maxFt*FT/330;return S.ping==='tap'?Math.max(1.5,2*rt+.4):Math.max(.8,2*rt+.35+spec().dur)};
+const opts=expected=>({ping:S.ping,interval:interval(),minRT:2*S.minFt*FT/c(),maxRT:2*S.maxFt*FT/c(),expected});
 const fmt=(v,d=1)=>Number.isFinite(v)?v.toFixed(d):'--';
+const esc=v=>String(v).replace(/[&<>"']/g,m=>'&#'+m.charCodeAt(0)+';');
 const note=t=>{$('note').textContent=t||''};
 const status=t=>{$('status').textContent=t};
+const prompt=(t,flash)=>{const p=$('prompt');p.textContent=t||'';p.classList.toggle('flash',!!flash)};
 const bar=f=>{$('bar').style.width=Math.round(f*100)+'%'};
 
 function fillInputs(){const tf=S.unit==='F';$('uF').setAttribute('aria-pressed',tf);$('uC').setAttribute('aria-pressed',!tf);
 $('temp').value=fmt(tf?S.tC*9/5+32:S.tC,1);$('rh').value=Math.round(S.rh);$('hpa').value=Math.round(S.hpa);$('co2').value=Math.round(S.co2);
-$('pings').value=String(S.pings);$('maxFt').value=S.maxFt;$('minFt').value=S.minFt;$('offFt').value=S.offFt}
+$('pings').value=String(S.pings);$('maxFt').value=S.maxFt;$('minFt').value=S.minFt;$('offFt').value=S.offFt;$('ping').value=S.ping;$('ch').value=S.ch;
+$('go').textContent=S.ping==='tap'?'Start listening for taps':'Start pinging';$('play').disabled=busy||S.ping==='tap'}
 
 function readInputs(){const n=id=>parseFloat($(id).value),ok=v=>Number.isFinite(v);
 let t=n('temp');if(ok(t))S.tC=S.unit==='F'?(t-32)*5/9:t;let v=n('rh');if(ok(v))S.rh=Math.max(0,Math.min(100,v));
-v=n('hpa');if(ok(v)&&v>300)S.hpa=v;v=n('co2');if(ok(v)&&v>=0)S.co2=v;S.pings=parseInt($('pings').value)||10;
-v=n('maxFt');if(ok(v)&&v>=20)S.maxFt=v;v=n('minFt');if(ok(v)&&v>=1)S.minFt=Math.min(v,S.maxFt-5);v=n('offFt');if(ok(v))S.offFt=v;save()}
+v=n('hpa');if(ok(v)&&v>300)S.hpa=v;v=n('co2');if(ok(v)&&v>=0)S.co2=v;S.pings=parseInt($('pings').value)||20;
+v=n('maxFt');if(ok(v)&&v>=20)S.maxFt=v;v=n('minFt');if(ok(v)&&v>=1)S.minFt=Math.min(v,S.maxFt-5);v=n('offFt');if(ok(v))S.offFt=v;
+S.ping=$('ping').value;S.ch=$('ch').value;S.dev=$('dev').value;save()}
 
 function drawShaft(fr){const svg=$('shaft'),y=fr==null?null:Math.max(30,Math.min(290,30+fr*260));
 svg.innerHTML=`<rect x="0" y="0" width="120" height="30" style="fill:var(--bg)"/><rect x="0" y="26" width="120" height="4" style="fill:var(--rust)"/>
@@ -221,14 +298,15 @@ ${y==null?'':`<rect x="46" y="${y}" width="28" height="${300-y}" style="fill:var
 function depthOf(rt){return c()*rt/2/FT-S.offFt}
 
 function render(){const sp=c();$('speed').textContent=`Speed of sound: ${fmt(sp,1)} m/s (${fmt(sp/FT,0)} ft/s) at ${fmt(S.unit==='F'?S.tC*9/5+32:S.tC,1)}°${S.unit}, ${Math.round(S.rh)}% humidity.`;
-if(!R||R.error||R.choice==null){$('ft').innerHTML='--<small> ft</small>';$('m').textContent=R&&R.error?'No echo found':'No reading yet';$('facts').innerHTML='';drawShaft(null);$('cands').innerHTML='';plot();wave();return}
+if(!R||R.error||R.choice==null){$('ft').innerHTML='--<small> ft</small>';$('m').textContent=R&&(R.error||R.choice==null)?'No echo found':'No reading yet';$('facts').innerHTML='';drawShaft(null);$('cands').innerHTML='';$('log').textContent=R&&R.peak?peakLine():'';plot();wave();return}
 const ft=depthOf(P.rt),sdft=c()*P.sd/2/FT;
 $('ft').innerHTML=`${fmt(ft,ft<100?2:1)}<small> ft</small>`;$('m').textContent=`${fmt(ft*FT,2)} m to water`;
 $('facts').innerHTML=[['Spread','± '+fmt(sdft,2)+' ft'],['Pings used',P.ok.length+' of '+P.rts.length],['Round trip',fmt(P.rt*1000,2)+' ms']].map(([k,v])=>`<span>${k} <b>${v}</b></span>`).join('');
 drawShaft(ft/S.maxFt);
 $('cands').innerHTML=R.cands.map((k,i)=>`<button data-i="${i}" aria-pressed="${k.j===R.choice}">${fmt(c()*k.j/R.sr/2/FT-S.offFt,1)} ft · ${fmt(k.snr,0)} dB</button>`).join('');
-$('log').textContent='Round trips (ms): '+P.rts.map(r=>fmt(r*1000,2)+(P.ok.includes(r)?'':' (dropped)')).join(', ');
+$('log').textContent=peakLine()+' Round trips (ms): '+P.rts.map(r=>fmt(r*1000,2)+(P.ok.includes(r)?'':' (dropped)')).join(', ');
 plot();wave()}
+const peakLine=()=>`Loudest sample ${fmt(20*Math.log10(R.peak+1e-9),1)} dBFS.`;
 
 function setupCanvas(cv){const r=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;if(cv.width!==Math.round(w*r)||cv.height!==Math.round(h*r)){cv.width=Math.round(w*r);cv.height=Math.round(h*r)}const g=cv.getContext('2d');g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,w,h);return{g,w,h}}
 const probe=document.createElement('i');probe.style.display='none';document.body.appendChild(probe);
@@ -240,51 +318,80 @@ g.font='12px Archivo, system-ui, sans-serif';g.fillStyle=rust;g.globalAlpha=.15;
 g.strokeStyle=line;g.fillStyle=mute;g.lineWidth=1;const stepFt=S.maxFt>400?100:S.maxFt>150?50:S.maxFt>60?20:10;
 for(let f=0;f<=S.maxFt;f+=stepFt){g.beginPath();g.moveTo(X(f),pt);g.lineTo(X(f),h-pb);g.stroke();g.textAlign='center';g.fillText(f+' ft',Math.min(w-18,Math.max(pl+12,X(f))),h-6)}
 for(const db of[0,-20,-40,-60]){g.textAlign='right';g.fillText(db+'',pl-4,Y(db)+4)}
-if(!R||R.error)return;const sp=c(),n=R.avg.length;g.strokeStyle=ink;g.lineWidth=1.2;g.beginPath();let first=true;
-for(let px=0;px<w-pl-pr;px++){const f0=px/(w-pl-pr)*S.maxFt,f1=(px+1)/(w-pl-pr)*S.maxFt;let a=Math.round((f0+S.offFt)*FT*2/sp*R.sr),b=Math.round((f1+S.offFt)*FT*2/sp*R.sr);if(a>=n)break;b=Math.min(n,Math.max(a+1,b));let m=0;for(let j=a;j<b;j++)if(R.avg[j]>m)m=R.avg[j];const y=Y(20*Math.log10(m+1e-9));first?g.moveTo(pl+px,y):g.lineTo(pl+px,y);first=false}g.stroke();
+if(!R||R.error||!R.avg)return;const sp=c(),n=R.avg.length;g.strokeStyle=ink;g.lineWidth=1.2;g.beginPath();let first=true;
+for(let px=0;px<w-pl-pr;px++){const f0=px/(w-pl-pr)*S.maxFt,f1=(px+1)/(w-pl-pr)*S.maxFt;let a=Math.round((f0+S.offFt)*FT*2/sp*R.sr),b=Math.round((f1+S.offFt)*FT*2/sp*R.sr);if(a<0)continue;if(a>=n)break;b=Math.min(n,Math.max(a+1,b));let m=0;for(let j=a;j<b;j++)if(R.avg[j]>m)m=R.avg[j];const y=Y(20*Math.log10(m+1e-9));first?g.moveTo(pl+px,y):g.lineTo(pl+px,y);first=false}g.stroke();
 g.strokeStyle=mute;g.setLineDash([3,4]);g.beginPath();g.moveTo(pl,Y(20*Math.log10(R.floor)));g.lineTo(w-pr,Y(20*Math.log10(R.floor)));g.stroke();g.setLineDash([]);
-for(const k of R.cands){const f=sp*k.j/R.sr/2/FT-S.offFt,x=X(f),y=Y(k.db),sel=k.j===R.choice;g.fillStyle=sel?water:mute;g.beginPath();g.arc(x,y,sel?6:4,0,7);g.fill();if(sel){g.strokeStyle=water;g.lineWidth=2;g.beginPath();g.moveTo(x,pt);g.lineTo(x,h-pb);g.stroke();g.textAlign=x>w-80?'right':'left';g.fillText(fmt(depthOf(P.rt),1)+' ft',x+(x>w-80?-8:8),pt+12)}}}
+for(const k of R.cands){const f=sp*k.j/R.sr/2/FT-S.offFt,x=X(f),y=Y(k.db),sel=k.j===R.choice;g.fillStyle=sel?water:mute;g.beginPath();g.arc(x,y,sel?6:4,0,7);g.fill();if(sel&&P){g.strokeStyle=water;g.lineWidth=2;g.beginPath();g.moveTo(x,pt);g.lineTo(x,h-pb);g.stroke();g.textAlign=x>w-80?'right':'left';g.fillText(fmt(depthOf(P.rt),1)+' ft',x+(x>w-80?-8:8),pt+12)}}}
 
 function wave(){const{g,w,h}=setupCanvas($('wave'));if(!R||R.error||!R.raw)return;const a=R.raw,n=a.length,mid=h/2;let m=1e-9;for(const v of a)m=Math.max(m,Math.abs(v));
 g.strokeStyle=css('--mute');g.lineWidth=1;g.beginPath();for(let px=0;px<w;px++){const i0=Math.floor(px/w*n),i1=Math.max(i0+1,Math.floor((px+1)/w*n));let lo=0,hi=0;for(let i=i0;i<i1&&i<n;i++){lo=Math.min(lo,a[i]);hi=Math.max(hi,a[i])}g.moveTo(px+.5,mid-hi/m*mid*.95);g.lineTo(px+.5,mid-lo/m*mid*.95)}g.stroke();
 const mark=(s,col,t)=>{const x=s/n*w;g.strokeStyle=col;g.lineWidth=2;g.beginPath();g.moveTo(x,0);g.lineTo(x,h);g.stroke();g.fillStyle=col;g.font='12px Archivo, system-ui, sans-serif';g.textAlign=x>w-70?'right':'left';g.fillText(t,x+(x>w-70?-5:5),14)};
-mark(R.rawOff,css('--rust'),'ping');if(R.choice!=null)mark(R.rawOff+R.choice,css('--water'),'echo')}
+mark(R.rawOff,css('--rust'),S.ping==='tap'?'tap':'ping');if(R.choice!=null)mark(R.rawOff+R.choice,css('--water'),'echo')}
 
-function finish(x,sr,expected,label){status('Working it out…');setTimeout(()=>{try{R=W.analyze(x,sr,opts(expected));if(R.error){note(R.error+' Turn the volume up and hold the phone right at the pipe.');P=null}
-else if(R.choice==null){note(`I heard ${R.d.length} pings but no clear echo between ${S.minFt} and ${S.maxFt} ft. Try more volume, a deeper limit, or a smaller "ignore closer than".`);P=null}
-else{P=W.refine(R);note(P.ok.length<3?'Only a few pings agreed, so treat this reading as rough.':'')}
-status(`${label}: ${R.d?R.d.length:0} pings heard.`)}catch(e){note('Something went wrong reading that audio: '+e.message);R=null}bar(1);render();busy=false;setBusy()},30)}
+function finish(x,sr,expected,label){status('Working it out…');setTimeout(()=>{try{R=W.analyze(x,sr,opts(expected));const what=S.ping==='tap'?'taps':'pings';
+if(R.error){note(R.error+(S.ping==='tap'?' Tap firmly on the funnel when asked.':' Turn the volume up and hold the phone right at the pipe.'));P=null}
+else if(R.choice==null){note(`I heard ${R.d.length} ${what} but no clear echo between ${S.minFt} and ${S.maxFt} ft. Try more ${what}, a deeper limit, a lower sweep, or your taps.`);P=null}
+else{P=W.refine(R);note(P.ok.length<3?`Only a few ${what} agreed, so treat this reading as rough.`:'')}
+if(R.peak>=.98)note(($('note').textContent?$('note').textContent+' ':'')+'The microphone was overloaded. Turn the volume down a step, or tap a little softer.');
+status(`${label}: ${R.d?R.d.length:0} ${what} heard.`)}catch(e){note('Something went wrong reading that audio: '+e.message);R=null}bar(1);render();busy=false;setBusy()},30)}
 
-function setBusy(){for(const id of['go','play','demo'])$(id).disabled=busy;$('file').disabled=busy}
+function setBusy(){for(const id of['go','demo','mic'])$(id).disabled=busy;$('play').disabled=busy||S.ping==='tap';$('file').disabled=busy;$('ping').disabled=busy}
 
 function audioCtx(){const A=window.AudioContext||window.webkitAudioContext;return new A()}
-function chirpBuf(ctx){const t=W.chirp(ctx.sampleRate),b=ctx.createBuffer(1,t.length,ctx.sampleRate);b.getChannelData(0).set(t.map(v=>v*0.98));return b}
-function schedule(ctx,n,iv){const b=chirpBuf(ctx),t0=ctx.currentTime+0.4;for(let i=0;i<n;i++){const s=ctx.createBufferSource();s.buffer=b;s.connect(ctx.destination);s.start(t0+i*iv)}return 0.4+n*iv}
+function pingBuf(ctx){const t=W.sweep(ctx.sampleRate,spec()),b=ctx.createBuffer(1,t.length,ctx.sampleRate);b.getChannelData(0).set(t.map(v=>v*0.98));return b}
+function schedule(ctx,n,iv){const b=pingBuf(ctx),t0=ctx.currentTime+0.4;for(let i=0;i<n;i++){const s=ctx.createBufferSource();s.buffer=b;s.connect(ctx.destination);s.start(t0+i*iv)}return 0.4+n*iv+spec().dur}
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-async function countdown(total,n,iv){const t0=performance.now();while(true){const e=(performance.now()-t0)/1000;if(e>=total)break;bar(e/total*.9);const k=Math.min(n,Math.max(1,Math.ceil((e-0.4)/iv)));status(`Ping ${k} of ${n}…`);await wait(120)}}
+async function countdown(total,n,iv,taps){const t0=performance.now();let last=-1;while(true){const e=(performance.now()-t0)/1000;if(e>=total)break;bar(e/total*.9);const k=Math.min(n,Math.max(1,Math.ceil((e-0.4)/iv)));
+if(taps){const slot=Math.floor((e-0.4)/iv),into=(e-0.4)-slot*iv;if(slot>=0&&slot<n){prompt(into<.5?`Tap now (${slot+1} of ${n})`:`Get ready… (${Math.min(n,slot+2)} of ${n})`,into<.5)}else prompt(slot<0?'Get ready…':'')}else status(`Ping ${k} of ${n}…`);await wait(60)}prompt('')}
 
-$('go').onclick=async()=>{if(busy)return;readInputs();note('');busy=true;setBusy();bar(0);let ctx,stream;
+/* microphone: ask for the raw signal, report what the browser actually gave */
+async function getStream(){if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw Object.assign(new Error('nomic'),{name:'NoMic'});
+const a={echoCancellation:false,noiseSuppression:false,autoGainControl:false,voiceIsolation:false,mozNoiseSuppression:false,mozAutoGainControl:false,channelCount:{ideal:2},sampleRate:{ideal:48000},sampleSize:{ideal:24}};
+if(S.dev)a.deviceId={exact:S.dev};let stream;
+try{stream=await navigator.mediaDevices.getUserMedia({audio:a})}catch(e){if(S.dev&&e.name==='OverconstrainedError'){S.dev='';save();delete a.deviceId;stream=await navigator.mediaDevices.getUserMedia({audio:a})}else throw e}
+const tr=stream.getAudioTracks()[0],st=tr.getSettings?tr.getSettings():{},cap=tr.getCapabilities?tr.getCapabilities():{};
+const onoff=(k,name)=>{const v=st[k],can=Array.isArray(cap[k])?cap[k].includes(false):null;return `${name} ${v===false?'off':v===true?'ON'+(can===false?' (this browser can\'t turn it off)':''):'not reported'}`};
+$('micinfo').textContent=`Browser gave: ${[onoff('echoCancellation','echo cancellation'),onoff('noiseSuppression','noise suppression'),onoff('autoGainControl','auto gain')].join(', ')}; ${st.channelCount||'unknown'} channel${st.channelCount===1?'':'s'}, ${st.sampleRate?st.sampleRate+' Hz':'rate not reported'}. Input: ${tr.label||'default'}.`;
+listDevices(st.deviceId);return{stream,settings:st}}
+async function listDevices(cur){try{const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput');const sel=$('dev'),keep=S.dev;
+sel.innerHTML='<option value="">Default microphone</option>'+ds.filter(d=>d.deviceId&&d.deviceId!=='default').map((d,i)=>`<option value="${esc(d.deviceId)}">${esc(d.label||'Microphone '+(i+1))}</option>`).join('');sel.value=keep&&[...sel.options].some(o=>o.value===keep)?keep:''}catch(e){}}
+function startRec(ctx,stream){const src=ctx.createMediaStreamSource(stream),proc=ctx.createScriptProcessor(4096,2,1),mute=ctx.createGain(),c0=[],c1=[];let len=0;mute.gain.value=0;
+proc.onaudioprocess=e=>{const b=e.inputBuffer;c0.push(new Float32Array(b.getChannelData(0)));c1.push(new Float32Array(b.numberOfChannels>1?b.getChannelData(1):b.getChannelData(0)));len+=b.length};src.connect(proc);proc.connect(mute);mute.connect(ctx.destination);
+return{len:()=>len,stop(){proc.disconnect();src.disconnect();stream.getTracks().forEach(t=>t.stop());const join=a=>{const x=new Float32Array(len);let o=0;for(const ch of a){x.set(ch,o);o+=ch.length}return x};const a0=join(c0),a1=join(c1);let same=true;for(let i=0;i<len;i+=7)if(a0[i]!==a1[i]){same=false;break}return same?[a0]:[a0,a1]}}}
+function pickCh(chs){if(chs.length===1)return chs[0];if(S.ch==='0')return chs[0];if(S.ch==='1')return chs[1]||chs[0];const n=chs[0].length,x=new Float32Array(n);for(const c of chs)for(let i=0;i<n;i++)x[i]+=c[i]/chs.length;return x}
+const micErr=e=>note(e.name==='NotAllowedError'||e.name==='SecurityError'?'Microphone permission wasn\'t granted. Allow it for this site in your browser\'s settings, then try again. "Record with another app" below also works.':e.name==='NoMic'?'This browser doesn\'t offer microphone access. "Record with another app" below still works.':'The microphone didn\'t start: '+e.message);
+
+$('go').onclick=async()=>{if(busy)return;readInputs();note('');busy=true;setBusy();bar(0);let ctx,stream,rec;
 try{ctx=audioCtx();await ctx.resume();try{if(navigator.audioSession)navigator.audioSession.type='play-and-record'}catch(e){}
-if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw Object.assign(new Error('nomic'),{name:'NoMic'});
-stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});
-const src=ctx.createMediaStreamSource(stream),proc=ctx.createScriptProcessor(4096,1,1),mute=ctx.createGain(),chunks=[];mute.gain.value=0;
-proc.onaudioprocess=e=>chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));src.connect(proc);proc.connect(mute);mute.connect(ctx.destination);
-await wait(300);const iv=interval(),n=S.pings,total=schedule(ctx,n,iv)+0.4;await countdown(total,n,iv);
-proc.disconnect();src.disconnect();stream.getTracks().forEach(t=>t.stop());const len=chunks.reduce((a,b)=>a+b.length,0),x=new Float32Array(len);let o=0;for(const ch of chunks){x.set(ch,o);o+=ch.length}
-const sr=ctx.sampleRate;ctx.close();finish(x,sr,n,'Live run')}
-catch(e){if(stream)stream.getTracks().forEach(t=>t.stop());if(ctx)ctx.close();busy=false;setBusy();bar(0);
-note(e.name==='NotAllowedError'||e.name==='SecurityError'?'Microphone permission wasn\'t granted. Allow it for this site in your browser\'s settings, then tap Start pinging again. "Record with another app" below also works.':e.name==='NoMic'?'This browser doesn\'t offer microphone access. "Record with another app" below still works.':'The microphone didn\'t start: '+e.message);status('Not started.')}};
+({stream}=await getStream());rec=startRec(ctx,stream);await wait(300);const iv=interval(),n=S.pings,taps=S.ping==='tap',total=taps?0.4+n*iv+0.3:schedule(ctx,n,iv)+0.4;
+if(taps)status('Tap the funnel firmly each time the prompt says Tap now.');await countdown(total,n,iv,taps);
+const chs=rec.stop(),sr=ctx.sampleRate;ctx.close();finish(pickCh(chs),sr,n,taps?'Tap run':'Live run')}
+catch(e){if(stream)stream.getTracks().forEach(t=>t.stop());if(ctx)ctx.close();busy=false;setBusy();bar(0);prompt('');micErr(e);status('Not started.')}};
 
-$('play').onclick=async()=>{if(busy)return;readInputs();busy=true;setBusy();let ctx;try{ctx=audioCtx();await ctx.resume();const iv=interval(),n=S.pings,total=schedule(ctx,n,iv)+0.3;await countdown(total,n,iv);status(`Played ${n} pings, ${fmt(iv,2)} s apart. Now stop your recording and load it.`)}catch(e){note('Sound didn\'t play: '+e.message)}if(ctx)ctx.close();bar(0);busy=false;setBusy()};
+$('mic').onclick=async()=>{if(busy)return;readInputs();note('');busy=true;setBusy();$('micres').innerHTML='';let ctx,stream,rec;
+const spots=[['top edge','Tap gently near the TOP edge, 3 times'],['bottom edge','Tap gently near the BOTTOM edge, 3 times'],['back','Tap gently on the BACK, near the camera, 3 times']],secs=4;
+try{ctx=audioCtx();await ctx.resume();({stream}=await getStream());rec=startRec(ctx,stream);await wait(400);const marks=[];
+for(let s=0;s<spots.length;s++){prompt(spots[s][1],true);const a=rec.len(),t0=performance.now();while(performance.now()-t0<secs*1000){bar((s+(performance.now()-t0)/1000/secs)/spots.length);status(`${Math.ceil(secs-(performance.now()-t0)/1000)} s left for the ${spots[s][0]}`);await wait(100)}marks.push([a,rec.len()])}
+prompt('');const chs=rec.stop(),sr=ctx.sampleRate;ctx.close();bar(1);
+const res=marks.map(([a,b])=>W.tapLevels(chs,sr,Math.min(a,chs[0].length),Math.min(b,chs[0].length)));const m=chs.length;
+const rows=spots.map((s,i)=>{const r=res[i];return`<tr><td>${s[0]}</td>${r?r.db.map(d=>`<td>${fmt(d,1)} dB</td>`).join('')+(m>1?`<td>${r.lead==null?'':(r.lead<0?'Ch 1 first by ':'Ch 2 first by ')+fmt(Math.abs(r.lead),2)+' ms'}</td>`:'')+`<td>${r.taps}</td>`:`<td colspan="${m+(m>1?2:1)}">no taps heard</td>`}</tr>`}).join('');
+let out='';const ok=res.map((r,i)=>r?i:-1).filter(i=>i>=0);
+for(let ch=0;ch<m;ch++){if(!ok.length)break;const sorted=[...ok].sort((p,q)=>res[q].db[ch]-res[p].db[ch]),best=sorted[0],margin=sorted.length>1?res[best].db[ch]-res[sorted[1]].db[ch]:null;
+out+=`<p>${m>1?'Channel '+(ch+1):'The mic in use'} is nearest the <b>${spots[best][0]}</b>${margin!=null?`, ${fmt(margin,1)} dB louder there than at the ${esc(spots[sorted[1]][0])}`:''}.${margin!=null&&margin<3?' That gap is small, so try again with taps of equal strength.':''}</p>`}
+$('micres').innerHTML=`<table class="mt"><thead><tr><th>Tapped</th>${m>1?'<th>Ch 1</th><th>Ch 2</th><th>Arrived</th>':'<th>Level</th>'}<th>Taps</th></tr></thead><tbody>${rows}</tbody></table>${out||'<p>No taps were heard. Tap a little harder and try again.</p>'}<p class="small mute">${m>1?'The browser gave two separate channels.':'The browser gave one channel, so only one mic is heard at a time. Pick another Input above to test it.'}</p>`;
+status('Mic test done.')}
+catch(e){if(stream)stream.getTracks().forEach(t=>t.stop());if(ctx)ctx.close();prompt('');bar(0);micErr(e);status('Not started.')}busy=false;setBusy()};
+
+$('play').onclick=async()=>{if(busy)return;readInputs();busy=true;setBusy();let ctx;try{ctx=audioCtx();await ctx.resume();const iv=interval(),n=S.pings,total=schedule(ctx,n,iv)+0.3;await countdown(total,n,iv,false);status(`Played ${n} pings, ${fmt(iv,2)} s apart. Now stop your recording and load it.`)}catch(e){note('Sound didn\'t play: '+e.message)}if(ctx)ctx.close();bar(0);busy=false;setBusy()};
 
 $('file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f||busy)return;readInputs();busy=true;setBusy();note('');status('Reading '+f.name+'…');let ctx;
 try{ctx=audioCtx();const buf=await new Promise((ok,no)=>{f.arrayBuffer().then(ab=>{const p=ctx.decodeAudioData(ab,ok,no);if(p&&p.then)p.then(ok,no)},no)});
-const n=buf.length,x=new Float32Array(n);for(let ch=0;ch<buf.numberOfChannels;ch++){const d=buf.getChannelData(ch);for(let i=0;i<n;i++)x[i]+=d[i]/buf.numberOfChannels}ctx.close();finish(x,buf.sampleRate,undefined,'Recording')}
+const chs=[];for(let ch=0;ch<buf.numberOfChannels;ch++)chs.push(buf.getChannelData(ch));ctx.close();finish(pickCh(chs),buf.sampleRate,undefined,'Recording')}
 catch(err){if(ctx)ctx.close();note('I couldn\'t read that file as audio. Try a WAV, M4A or MP3.');busy=false;setBusy();status('Not read.')}};
 
-$('demo').onclick=()=>{if(busy)return;readInputs();busy=true;setBusy();note('');const depth=87.3,rt=2*depth*FT/c(),iv=interval();
-const s=W.synth({sr:48000,lat:0.137,pings:S.pings,interval:iv,noise:0.02,echoes:[[2*6*FT/c(),0.06],[2*31*FT/c(),0.008],[rt,0.02],[2*rt,0.003]],seed:Date.now()%100000+1});
-status('Simulated well: water placed at 87.3 ft, a casing joint at 31 ft.');finish(s.x,s.sr,S.pings,'Simulated well')};
+$('demo').onclick=()=>{if(busy)return;readInputs();busy=true;setBusy();note('');const depth=187.3,rt=2*depth*FT/c(),iv=interval();
+const s=W.synth({sr:48000,lat:0.137,pings:S.pings,interval:iv,ping:S.ping,noise:S.ping==='tap'?0.002:0.01,pipeLP:900,echoes:[[2*6*FT/c(),0.06],[2*31*FT/c(),0.003],[rt,0.008],[2*rt,0.001]],seed:Date.now()%100000+1});
+status('Simulated well: water placed at 187.3 ft, a casing joint at 31 ft.');finish(s.x,s.sr,S.pings,'Simulated well')};
 
 $('cands').onclick=e=>{const b=e.target.closest('button');if(!b||!R)return;R.choice=R.cands[+b.dataset.i].j;P=W.refine(R);render()};
 
@@ -294,7 +401,7 @@ const r=await fetch(u),j=await r.json(),cu=j.current;S.tC=cu.temperature_2m;S.rh
 catch(e){note('I couldn\'t get the current weather. Type the temperature instead.');status('')}},()=>{note('Location permission wasn\'t granted, so I can\'t look up the weather. Type the temperature instead.');status('')},{timeout:10000})};
 
 $('uF').onclick=()=>{readInputs();S.unit='F';save();fillInputs();render()};$('uC').onclick=()=>{readInputs();S.unit='C';save();fillInputs();render()};
-for(const id of['temp','rh','hpa','co2','pings','maxFt','minFt','offFt'])$(id).addEventListener('change',()=>{readInputs();if(R&&!R.error&&R.choice!=null)P=W.refine(R);render()});
+for(const id of['temp','rh','hpa','co2','pings','maxFt','minFt','offFt','ch','dev','ping'])$(id).addEventListener('change',()=>{readInputs();fillInputs();if(R&&!R.error&&R.choice!=null)P=W.refine(R);render()});
 
 let DL=null;
 if(window.claude&&typeof window.claude.use==='function')window.claude.use('downloads').then(d=>{if(d){DL=d;$('dlsec').hidden=false}}).catch(()=>{});
@@ -303,6 +410,7 @@ try{const r=await fetch('well-depth-by-echo.html',{cache:'no-store'});if(r.ok){c
 try{await DL.save({filename:'well-depth-by-echo.html',data});m.textContent='Saved. Open it from your Downloads in Firefox or Chrome.'}
 catch(e){const c=e&&e.code;m.textContent=c==='declined'?'Not saved.':c==='host_unavailable'?'This app can\'t save files. Open this page in a web browser and try again.':c==='rate_limited'?'A save is already waiting. Try again in a moment.':'Saving isn\'t available here.'}};
 fillInputs();render();const ro=new ResizeObserver(()=>{plot();wave()});ro.observe($('plot'));
+if(navigator.mediaDevices&&navigator.mediaDevices.enumerateDevices)listDevices();
 }
 </script>
 </body>

@@ -71,6 +71,11 @@ details summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;alig
 .wizmsg{min-height:1.5em;font-weight:600}
 .wizmsg.warn{color:var(--rust)}
 #wiznext{background:var(--water);color:light-dark(#fff,#04161c);box-shadow:none;min-width:150px}
+.meter{position:relative;height:14px;border-radius:7px;background:var(--line);overflow:hidden;max-width:360px;margin:8px auto 0}
+.meter i{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--water)}
+.meter b{position:absolute;top:0;bottom:0;width:3px;background:var(--rust)}
+.dots{gap:22px}.dots span{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:14px;color:var(--mute);font-weight:700}.dots span.now{color:var(--ink)}.dots span.now i{box-shadow:inset 0 0 0 3px var(--water)}
+.dots i{width:40px;height:40px;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:18px;font-weight:800;color:var(--mute)}.dots i.on{color:light-dark(#fff,#04161c)}.dots small{font-size:12px;font-weight:600;color:var(--mute)}
 .verdict{font-size:22px;font-weight:800;font-stretch:108%;margin:14px 0 4px}
 @media(prefers-reduced-motion:reduce){.prog i{transition:none}}
 </style>
@@ -152,13 +157,15 @@ details summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;alig
   </div>
   <p class="small mute" id="micinfo" style="margin-top:10px">The app asks the browser to turn off echo cancellation, noise suppression and auto gain. What the browser actually allowed shows here after the first run.</p>
   <button id="mic">Find which mic is listening</button>
-  <p class="small mute" style="margin-top:8px">After you press it, a step-by-step guide shows up right here. It asks you to tap the top edge, the bottom edge and the back of the phone, three taps each, and counts each tap it hears. Press Next when you're ready for the next spot. The spot that sounds loudest is nearest the mic in use: put that end deepest in the funnel.</p>
+  <p class="small mute" style="margin-top:8px">After you press it, a step-by-step guide shows up right here. Each round asks for one gentle tap on the top edge, then the bottom edge, then the back, moving on as it hears each tap. Press Next round when you're ready for another; three or more rounds give a steady answer. The spot that sounds loudest is nearest the mic in use: put that end deepest in the funnel.</p>
   <div class="wiz" id="wiz" hidden>
     <p class="wizstep" id="wizstep"></p>
     <div class="wizrow"><svg id="wizphone" viewBox="0 0 64 118" aria-hidden="true"></svg><p class="wizbig" id="wizbig" aria-live="assertive"></p></div>
     <div class="dots" id="wizdots" aria-hidden="true"></div>
     <p class="wizmsg small" id="wizmsg" aria-live="polite"></p>
-    <div class="row" style="justify-content:center"><button id="wiznext" class="primary">Next spot</button><button id="wizstop">Stop</button></div>
+    <div class="meter" aria-hidden="true"><i id="wizlvl"></i><b id="wizthr"></b></div>
+    <p class="small mute" style="margin:4px 0 10px">Live level. A tap counts when the bar crosses the line.</p>
+    <div class="row" style="justify-content:center"><button id="wiznext">Next round</button><button id="wizdone">See results</button><button id="wizstop">Stop</button></div>
   </div>
   <div id="micres"></div>
 </section>
@@ -276,11 +283,12 @@ const ev=peaks(e,0,n,Math.round(.25*sr),.3,6).sort((p,q)=>p-q);if(!ev.length)ret
 for(const i of ev){const on=[];for(let c=0;c<m;c++){let pk=0;for(let j=Math.max(0,i-w);j<Math.min(n,i+w);j++)pk=Math.max(pk,Math.abs(chs[c][a+j]));lv[c]+=pk/ev.length;
 let t=Math.max(0,i-3*w);while(t<i+w&&Math.abs(chs[c][a+t])<.3*pk)t++;on.push(t)}if(m>1)lead.push((on[0]-on[1])/sr*1000)}
 return{taps:ev.length,db:lv.map(v=>20*Math.log10(v+1e-9)),lead:lead.length?median(lead):null}}
-/* live tap detector, fed block by block. Learns the background level, then fires once per sharp jump. */
-function TapDetector(sr,o={}){const k=o.factor||6,minAbs=o.minAbs||0.008,gap=Math.round((o.gap||.35)*sr);let noise=null,last=-1e12,armed=false;
-return{arm(){armed=true},get noise(){return noise},push(chs,start){let m=0,mi=0;const n=chs[0].length;for(const c of chs)for(let i=0;i<n;i++){const v=Math.abs(c[i]);if(v>m){m=v;mi=i}}const idx=start+mi;
-if(noise==null){noise=m;return null}if(armed&&m>Math.max(k*noise,minAbs)&&idx-last>gap){last=idx;return{idx,level:m}}
-if(idx-last>gap&&m<3*noise+1e-6)noise=.9*noise+.1*m;else if(idx-last>gap)noise=Math.min(noise*1.02+1e-6,m);return null}}}
+/* live tap detector, fed block by block. Listens only from about 200 Hz to 5 kHz, so room rumble and hiss don't hide a gentle tap. Learns the background level, then fires on a jump well above it. */
+function TapDetector(sr,o={}){const k=o.factor||3.5,minAbs=o.minAbs||0.0008,gap=Math.round((o.gap||.3)*sr),prev=[],ha=1/(1+2*Math.PI*200/sr),la=1-Math.exp(-2*Math.PI*5000/sr);let noise=null,last=-1e12,armed=false,level=0;
+return{arm(){armed=true},get noise(){return noise},get level(){return level},get threshold(){return noise==null?minAbs:Math.max(k*noise,minAbs)},
+push(chs,start){let m=0,mi=0;const n=chs[0].length;chs.forEach((c,ci)=>{const st=prev[ci]||(prev[ci]={x:0,h:0,x2:0,h2:0,l:0});for(let i=0;i<n;i++){st.h=ha*(st.h+c[i]-st.x);st.x=c[i];st.h2=ha*(st.h2+st.h-st.x2);st.x2=st.h;st.l+=la*(st.h2-st.l);const v=Math.abs(st.l);if(v>m){m=v;mi=i}}});const idx=start+mi;level=m;
+if(noise==null){noise=m;return null}const thr=Math.max(k*noise,minAbs);if(armed&&m>thr&&idx-last>gap){last=idx;return{idx,level:m}}
+if(idx-last>gap){if(m<2*noise)noise=.92*noise+.08*m;else noise=noise*1.01}return null}}}
 /* levels per channel around taps already located (sample indices) */
 function levelsAt(chs,sr,idxs){const m=chs.length,n=chs[0].length,w=Math.round(.005*sr),s=Math.round(.03*sr),lv=new Array(m).fill(0),lead=[],per=[];let used=0;
 for(const i0 of idxs){let i=i0,b=-1;for(let j=Math.max(0,i0-s);j<Math.min(n,i0+s);j++){let v=0;for(const c of chs)v=Math.max(v,Math.abs(c[j]));if(v>b){b=v;i=j}}
@@ -400,62 +408,71 @@ if(taps)status('Tap the funnel firmly each time the prompt says Tap now.');await
 const chs=rec.stop(),sr=ctx.sampleRate;ctx.close();finish(pickCh(chs),sr,n,taps?'Tap run':'Live run')}
 catch(e){if(stream)stream.getTracks().forEach(t=>t.stop());if(ctx)ctx.close();busy=false;setBusy();bar(0);prompt('');micErr(e);status('Not started.')}};
 
-/* mic finder: a guided, one-spot-at-a-time tap test */
-const SPOTS=[{key:'top',name:'top edge',big:'Tap the TOP edge of the phone',hint:'Tap firmly with a fingertip or fingernail on the top edge.'},
-{key:'bottom',name:'bottom edge',big:'Tap the BOTTOM edge of the phone',hint:'Tap on the bottom edge, near the charging port.'},
-{key:'back',name:'back',big:'Tap the BACK of the phone, by the camera',hint:'Tap on the back, right next to the camera bump.'}];
-const TAPS=3,TAP_WAIT=8000,MAXTAPS=8;let wizNext=false;
+/* mic finder: rounds of one gentle tap per spot, same order each round */
+const SPOTS=[{key:'top',name:'top edge',short:'Top',big:'Tap the TOP edge',hint:'One gentle tap on the top edge.'},
+{key:'bottom',name:'bottom edge',short:'Bottom',big:'Tap the BOTTOM edge',hint:'One gentle tap on the bottom edge, by the charging port.'},
+{key:'back',name:'back',short:'Back',big:'Tap the BACK, by the camera',hint:'One gentle tap on the back, next to the camera bump.'}];
+const TAP_WAIT=8000,GOOD_ROUNDS=3;let wizNext=false,wizDone=false;
 function phoneSvg(spot){const hi='style="fill:var(--water)"',lo='style="fill:var(--line)"';
 return `<rect x="6" y="3" width="52" height="112" rx="9" style="fill:var(--panel);stroke:var(--mute)" stroke-width="3"/>`+
 `<rect x="14" y="0" width="36" height="7" rx="3" ${spot==='top'?hi:lo}/><rect x="14" y="111" width="36" height="7" rx="3" ${spot==='bottom'?hi:lo}/>`+
 `<circle cx="44" cy="20" r="${spot==='back'?9:6}" ${spot==='back'?hi:lo}/>${spot==='back'?'<text x="32" y="70" text-anchor="middle" font-size="11" font-weight="700" style="fill:var(--mute)">back</text>':''}`}
 let wizStop=false,wizWake=null;
 const wiz={show(on){$('wiz').hidden=!on},step(t){$('wizstep').textContent=t},big(t){$('wizbig').textContent=t},msg(t,warn){const m=$('wizmsg');m.textContent=t||'';m.classList.toggle('warn',!!warn)},
-phone(sp){$('wizphone').innerHTML=phoneSvg(sp)},dots(n,on){$('wizdots').innerHTML=Array.from({length:n},(_,i)=>`<i class="${i<on?'on':''}"></i>`).join('')},
+phone(sp){$('wizphone').innerHTML=phoneSvg(sp)},spots(done,lv=[]){$('wizdots').innerHTML=done==null?'':SPOTS.map((sp,i)=>`<span class="${i===done?'now':''}"><i class="${i<done?'on':''}">${i<done?'✓':i+1}</i>${sp.short}<small>${i<done&&lv[i]!=null?fmt(lv[i],0)+' dB':i===done?'now':'&nbsp;'}</small></span>`).join('')},
+btns(next,done,stop){$('wiznext').hidden=!next;$('wizdone').hidden=!done;$('wizstop').hidden=!stop},
 flash(){const w=$('wiz');w.classList.add('hit');setTimeout(()=>w.classList.remove('hit'),180)}};
 const sleep=ms=>new Promise(r=>{const t=setTimeout(r,ms);wizWake=()=>{clearTimeout(t);r()}});
 function waitTap(q,ms){return new Promise(res=>{if(q.length)return res(q.shift());const t=setTimeout(()=>{q.waiter=null;res(null)},ms);q.waiter=v=>{clearTimeout(t);q.waiter=null;res(v)};wizWake=()=>{clearTimeout(t);q.waiter=null;res(null)}})}
-function simSource(ctx){/* ?simtaps: synthetic taps instead of the mic, for testing the guide. play(i) sends three taps for spot i */const sr=ctx.sampleRate,g=[[1,.22],[.22,1],[.5,.45]],mix=ctx.createGain();mix.channelCount=2;mix.channelCountMode='explicit';mix.channelInterpretation='discrete';
+const waitButton=()=>new Promise(res=>{wizWake=res});
+function simSource(ctx){/* ?simtaps: synthetic taps instead of the mic, for testing the guide. play(round) sends one tap per spot with uneven strength */const sr=ctx.sampleRate,g=[[1,.22],[.22,1],[.5,.45]],mix=ctx.createGain();mix.channelCount=2;mix.channelCountMode='explicit';mix.channelInterpretation='discrete';
 let s=11;const rnd=()=>(s=(s*16807)%2147483647)/2147483647,nb=ctx.createBuffer(2,sr*2,sr);for(let c=0;c<2;c++){const d=nb.getChannelData(c);for(let i=0;i<d.length;i++)d[i]=.002*(rnd()-.5)}
 const ns=ctx.createBufferSource();ns.buffer=nb;ns.loop=true;ns.connect(mix);ns.start();
 const tap=new Float32Array(Math.round(.05*sr));for(let j=0;j<tap.length;j++){const t=j/sr;tap[j]=.6*Math.exp(-t/.004)*Math.sin(2*Math.PI*900*t)+.3*Math.exp(-t/.002)*Math.sin(2*Math.PI*2300*t)}
-return{node:mix,play(i){const sp=g[i]||g[0],b=ctx.createBuffer(2,Math.round(4*sr),sr),L=b.getChannelData(0),R=b.getChannelData(1),d=sp[0]>sp[1]?3:sp[1]>sp[0]?-3:0;
-for(let k=0;k<3;k++){const i0=Math.round((.5+k*1.1)*sr)+5;for(let j=0;j<tap.length;j++){L[i0+j]+=sp[0]*tap[j];R[i0+j+d]+=sp[1]*tap[j]}}const src=ctx.createBufferSource();src.buffer=b;src.connect(mix);src.start()}}}
-$('wizstop').onclick=()=>{wizStop=true;if(wizWake)wizWake()};$('wiznext').onclick=()=>{wizNext=true;if(wizWake)wizWake()};
-$('mic').onclick=async()=>{if(busy)return;readInputs();note('');busy=true;setBusy();$('micres').innerHTML='';wizStop=false;let ctx,stream,rec;
+return{node:mix,play(){const b=ctx.createBuffer(2,Math.round(4.5*sr),sr),L=b.getChannelData(0),R=b.getChannelData(1);
+for(let k=0;k<3;k++){const sp=g[k],a=.03*(.3+1.4*rnd()),d=sp[0]>sp[1]?3:sp[1]>sp[0]?-3:0,i0=Math.round((.7+k*1.3)*sr)+5;for(let j=0;j<tap.length;j++){L[i0+j]+=a*sp[0]*tap[j];R[i0+j+d]+=a*sp[1]*tap[j]}}
+const src=ctx.createBufferSource();src.buffer=b;src.connect(mix);src.start()}}}
+$('wizstop').onclick=()=>{wizStop=true;if(wizWake)wizWake()};$('wiznext').onclick=()=>{wizNext=true;if(wizWake)wizWake()};$('wizdone').onclick=()=>{wizDone=true;if(wizWake)wizWake()};
+$('mic').onclick=async()=>{if(busy)return;readInputs();note('');busy=true;setBusy();$('micres').innerHTML='';wizStop=wizDone=false;let ctx,stream,rec,raf=0;
 const sim=/[?&]simtaps/.test(location.search);
-wiz.show(true);wiz.step('Getting ready');wiz.big(sim?'Simulated taps':'Allow the microphone if asked');wiz.msg('');wiz.dots(0,0);wiz.phone('');$('wizstop').hidden=false;$('wiznext').hidden=true;$('wiz').scrollIntoView({behavior:'smooth',block:'center'});
+wiz.show(true);wiz.step('Getting ready');wiz.big(sim?'Simulated taps':'Allow the microphone if asked');wiz.msg('');wiz.spots(null);wiz.phone('');wiz.btns(false,false,true);$('wiz').scrollIntoView({behavior:'smooth',block:'center'});
 try{ctx=audioCtx();await ctx.resume();try{if(navigator.audioSession)navigator.audioSession.type='play-and-record'}catch(e){}
 let simS=null;if(sim){simS=simSource(ctx);rec=startRec(ctx,null,simS.node)}else{({stream}=await getStream());rec=startRec(ctx,stream)}
 const sr=ctx.sampleRate,det=W.TapDetector(sr),q=[];rec.onblock=(chs,st)=>{const t=det.push(chs,st);if(t){if(q.waiter)q.waiter(t);else q.push(t)}};
-wiz.step('Getting ready');wiz.big('Stay quiet for a moment');wiz.msg('Listening to the background so taps stand out.');await sleep(1500);
-if(wizStop)throw{name:'Stopped'};det.arm();q.length=0;const got=[];
-for(let si=0;si<SPOTS.length&&!wizStop;si++){const sp=SPOTS[si],idx=[],last=si===SPOTS.length-1;wizNext=false;q.length=0;
-wiz.step(`Spot ${si+1} of ${SPOTS.length}`);wiz.big(sp.big);wiz.phone(sp.key);wiz.dots(TAPS,0);wiz.msg(`Tap 1 of ${TAPS}. ${sp.hint}`);
-if(simS)simS.play(si);const nb=$('wiznext');nb.hidden=false;nb.textContent=last?'See results':'Next spot';
-while(!wizStop&&!wizNext){const t=await waitTap(q,TAP_WAIT);if(wizStop||wizNext)break;
-if(t){if(idx.length<MAXTAPS)idx.push(t.idx);wiz.dots(TAPS,Math.min(TAPS,idx.length));wiz.flash();
-wiz.msg(idx.length<TAPS?`Heard it. Tap ${idx.length+1} of ${TAPS}, about as hard as before.`:`Heard ${idx.length} taps. Tap more if you like, or press ${last?'See results':'Next spot'}.`)}
-else wiz.msg(idx.length<TAPS?`I haven't heard tap ${idx.length+1} yet. Tap a little harder, right on the ${sp.name}. You can also press ${last?'See results':'Next spot'} to skip it.`:`Ready when you are: press ${last?'See results':'Next spot'}.`,idx.length<TAPS)}
-got.push(idx)}
-$('wiznext').hidden=true;
-const chs=rec.stop();ctx.close();ctx=null;if(wizStop)throw{name:'Stopped'};
-const res=got.map(ix=>ix.length?W.levelsAt(chs,sr,ix):null),m=chs.length;showMicResult(res,m);
-wiz.step('Done');wiz.big('Mic test finished');wiz.phone('');wiz.dots(0,0);wiz.msg('Your result is below.');$('wizstop').hidden=true;$('micres').scrollIntoView({behavior:'smooth',block:'start'})}
-catch(e){if(rec)try{rec.stop()}catch(_){}if(stream)stream.getTracks().forEach(t=>t.stop());if(ctx)ctx.close();
-if(e&&e.name==='Stopped'){wiz.step('Stopped');wiz.big('Mic test stopped');wiz.msg('Press the button again to start over.');wiz.dots(0,0);wiz.phone('');$('wizstop').hidden=true}else{wiz.show(false);micErr(e)}}
+const dbx=v=>Math.max(0,Math.min(1,(20*Math.log10(v+1e-9)+80)/80));const meter=()=>{$('wizlvl').style.width=(dbx(det.level)*100)+'%';$('wizthr').style.left=(dbx(det.threshold)*100)+'%';raf=requestAnimationFrame(meter)};meter();
+wiz.big('Stay quiet for a moment');wiz.msg('Listening to the background so gentle taps stand out.');await sleep(1500);
+if(wizStop)throw{name:'Stopped'};det.arm();const rounds=[];
+for(let r=0;!wizStop;r++){const taps=[],tl=[];q.length=0;if(simS)simS.play();
+for(let si=0;si<SPOTS.length&&!wizStop;si++){const sp=SPOTS[si];wiz.step(`Round ${r+1} · spot ${si+1} of ${SPOTS.length}`);wiz.big(sp.big);wiz.phone(sp.key);wiz.spots(si,tl);wiz.msg(sp.hint);wiz.btns(false,false,true);
+let t=null;while(!wizStop&&!t){t=await waitTap(q,TAP_WAIT);if(!t&&!wizStop)wiz.msg(`Still listening for the ${sp.name}. If the bar doesn't reach the line, tap a little firmer.`,true)}
+if(wizStop)break;taps.push(t.idx);tl.push(20*Math.log10(t.level+1e-9));wiz.flash();wiz.spots(si+1,tl);wiz.msg(`Heard the ${sp.name}.`+(si<SPOTS.length-1?' Next spot coming up.':''));await sleep(700);q.length=0}
+if(wizStop)break;rounds.push(taps);wizNext=wizDone=false;
+wiz.spots(SPOTS.length,tl);wiz.step(`Round ${r+1} done`);wiz.big('All 3 taps heard. '+(rounds.length<GOOD_ROUNDS?`${rounds.length} of ${GOOD_ROUNDS} rounds done`:`${rounds.length} rounds done`));wiz.phone('');
+wiz.msg(rounds.length<GOOD_ROUNDS?'Pick the phone up and set it down again if you like, then press Next round.':'Press Next round for more, or See results.');
+wiz.btns(true,rounds.length>=2,true);await waitButton();if(wizStop||wizDone)break}
+cancelAnimationFrame(raf);const chs=rec.stop();ctx.close();ctx=null;if(wizStop)throw{name:'Stopped'};
+const lv=rounds.map(rt=>rt.map(i=>W.levelsAt(chs,sr,[i])));showMicResult(lv,chs.length);
+wiz.step('Done');wiz.big('Mic test finished');wiz.spots(null);wiz.msg('Your result is below.');wiz.btns(false,false,false);$('micres').scrollIntoView({behavior:'smooth',block:'start'})}
+catch(e){cancelAnimationFrame(raf);if(rec)try{rec.stop()}catch(_){}if(stream)stream.getTracks().forEach(t=>t.stop());if(ctx)ctx.close();
+if(e&&e.name==='Stopped'){wiz.step('Stopped');wiz.big('Mic test stopped');wiz.msg('Press the button again to start over.');wiz.spots(null);wiz.phone('');wiz.btns(false,false,false)}else{wiz.show(false);micErr(e)}}
 busy=false;setBusy()};
-function showMicResult(res,m){const ok=res.map((r,i)=>r?i:-1).filter(i=>i>=0);
-if(!ok.length){$('micres').innerHTML='<p class="verdict">No taps were heard.</p><p>Tap a little harder and try again. If the phone is in a case, tap where the case is thin.</p>';return}
-const verdicts=[];for(let ch=0;ch<m;ch++){const sorted=[...ok].sort((p,q)=>res[q].db[ch]-res[p].db[ch]),best=sorted[0],margin=sorted.length>1?res[best].db[ch]-res[sorted[1]].db[ch]:null;verdicts.push({ch,best,margin,second:sorted[1]})}
-const head=m>1?verdicts.map(v=>`Channel ${v.ch+1} is the mic nearest the <b>${SPOTS[v.best].name}</b>.`).join('<br>'):`The mic in use is nearest the <b>${SPOTS[verdicts[0].best].name}</b>.`;
-const sure=verdicts.every(v=>v.margin==null||v.margin>=3);
-const detail=verdicts.map(v=>v.margin==null?'':`${m>1?'Channel '+(v.ch+1)+': ':''}${fmt(v.margin,1)} dB louder there than at the ${SPOTS[v.second].name}.`).filter(Boolean).join(' ');
-const advice=m>1?`Pick the channel to use above, then put that mic's end deepest in the funnel.`:`Put the ${SPOTS[verdicts[0].best].key==='back'?'back, near the camera,':SPOTS[verdicts[0].best].name} deepest in the funnel.`;
-const rows=SPOTS.map((sp,i)=>{const r=res[i];return`<tr><td>${sp.name}</td>${r?r.db.map(d=>`<td>${fmt(d,1)} dB</td>`).join('')+(m>1?`<td>${r.lead==null?'':(r.lead<0?'Ch 1 first by ':'Ch 2 first by ')+fmt(Math.abs(r.lead),2)+' ms'}</td>`:'')+`<td>${r.taps}</td>`:`<td colspan="${m+(m>1?2:1)}">no taps heard</td>`}</tr>`}).join('');
-$('micres').innerHTML=`<p class="verdict">${head}</p><p>${advice} ${detail}${sure?'':' The difference is small, so run the test again with taps of equal strength to be sure.'}</p>
-<table class="mt"><thead><tr><th>Tapped</th>${m>1?'<th>Ch 1</th><th>Ch 2</th><th>Arrived</th>':'<th>Level</th>'}<th>Taps</th></tr></thead><tbody>${rows}</tbody></table>
-<p class="small mute">${m>1?'The browser gave two separate channels, so each mic is shown on its own.':'The browser gave one channel, so only the mic it picked is heard. If the Input list above has more than one, pick another and run the test again.'}</p>`;
+/* lv[round][spot] = levelsAt result for one tap. Mono: rank spots within each round (taps close in time), take medians. Stereo: ch1 minus ch2 on the same tap cancels tap strength. */
+function showMicResult(lv,m){const R=lv.length;if(!R){$('micres').innerHTML='<p class="verdict">No full rounds were recorded.</p><p>Press the button to try again.</p>';return}
+const med=W.median,col=(si,f)=>lv.map(r=>r[si]).filter(Boolean).map(f);
+const lvl=SPOTS.map((_,si)=>Array.from({length:m},(_,c)=>med(col(si,x=>x.per[0][c]))));
+const wins=(score)=>{const w=SPOTS.map(()=>0);for(const r of lv){let b=-1,bv=-Infinity;r.forEach((x,si)=>{const v=score(x);if(v>bv){bv=v;b=si}});if(b>=0)w[b]++}return w};
+let head,detail,rows,cols;
+if(m>1){const diff=SPOTS.map((_,si)=>med(col(si,x=>x.per[0][0]-x.per[0][1]))),w1=wins(x=>x.per[0][0]-x.per[0][1]),w2=wins(x=>x.per[0][1]-x.per[0][0]);
+const b1=diff.indexOf(Math.max(...diff)),b2=diff.indexOf(Math.min(...diff));
+head=`Channel 1 is nearest the <b>${SPOTS[b1].name}</b>.<br>Channel 2 is nearest the <b>${SPOTS[b2].name}</b>.`;
+detail=`Judged by how much louder one channel is than the other on the same tap, so tap strength cancels out. Channel 1 won at the ${SPOTS[b1].name} in ${w1[b1]} of ${R} rounds; channel 2 won at the ${SPOTS[b2].name} in ${w2[b2]} of ${R}.${b1===b2?' Both point to the same spot, so the two channels may be the same mic.':''} Pick the channel to use above, then put that mic's end deepest in the funnel.`;
+cols='<th>Ch 1</th><th>Ch 2</th><th>Ch 1 vs 2</th>';rows=SPOTS.map((sp,si)=>`<tr><td>${sp.name}</td><td>${fmt(lvl[si][0],1)} dB</td><td>${fmt(lvl[si][1],1)} dB</td><td>${diff[si]>=0?'+':''}${fmt(diff[si],1)} dB</td></tr>`).join('')}
+else{const w=wins(x=>x.per[0][0]),best=w.indexOf(Math.max(...w)),sorted=SPOTS.map((_,i)=>i).sort((a,b)=>lvl[b][0]-lvl[a][0]),gap=lvl[sorted[0]][0]-lvl[sorted[1]][0];
+head=`The mic in use is nearest the <b>${SPOTS[best].name}</b>.`;
+detail=`It was the loudest spot in ${w[best]} of ${R} rounds${R>1?`, and its typical tap was ${fmt(gap,1)} dB above the next spot`:''}.${w[best]<Math.ceil(R*.6)||gap<3?' That isn\'t a clear lead, so another few rounds with even, gentle taps would help.':''} Put the ${SPOTS[best].key==='back'?'back, near the camera,':SPOTS[best].name} deepest in the funnel.`;
+cols='<th>Typical level</th><th>Loudest in</th>';rows=SPOTS.map((sp,si)=>`<tr><td>${sp.name}</td><td>${fmt(lvl[si][0],1)} dB</td><td>${w[si]} of ${R}</td></tr>`).join('')}
+$('micres').innerHTML=`<p class="verdict">${head}</p><p>${detail}</p><table class="mt"><thead><tr><th>Tapped</th>${cols}</tr></thead><tbody>${rows}</tbody></table>
+<p class="small mute">${R} round${R>1?'s':''}. Levels are the median across rounds. ${m>1?'The browser gave two separate channels.':'The browser gave one channel, so only the mic it picked is heard. If the Input list above has more than one, pick another and run the test again.'}</p>`;
 status('Mic test done.')}
 
 $('play').onclick=async()=>{if(busy)return;readInputs();busy=true;setBusy();let ctx;try{ctx=audioCtx();await ctx.resume();const iv=interval(),n=S.pings,total=schedule(ctx,n,iv)+0.3;await countdown(total,n,iv,false);status(`Played ${n} pings, ${fmt(iv,2)} s apart. Now stop your recording and load it.`)}catch(e){note('Sound didn\'t play: '+e.message)}if(ctx)ctx.close();bar(0);busy=false;setBusy()};

@@ -58,6 +58,20 @@ details summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;alig
 .mt{width:100%;border-collapse:collapse;font-size:15px;margin-top:10px}
 .mt th,.mt td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}
 .mt th{color:var(--mute);font-weight:600}
+
+.wiz{border:3px solid var(--water);border-radius:16px;padding:16px;margin-top:12px;text-align:center;transition:background .15s}
+.wiz.hit{background:var(--stone)}
+.wizstep{font-size:14px;font-weight:700;color:var(--mute);margin:0;text-transform:uppercase;letter-spacing:.06em}
+.wizbig{font-size:clamp(26px,7.5vw,38px);font-weight:800;font-stretch:110%;line-height:1.15;margin:6px 0 10px}
+.wizrow{display:flex;gap:18px;align-items:center;justify-content:center}
+.wizrow svg{width:64px;height:118px;flex:none}
+.dots{display:flex;gap:12px;justify-content:center;margin:10px 0}
+.dots i{width:28px;height:28px;border-radius:50%;box-shadow:inset 0 0 0 3px var(--line)}
+.dots i.on{background:var(--water);box-shadow:none}
+.wizmsg{min-height:1.5em;font-weight:600}
+.wizmsg.warn{color:var(--rust)}
+#wiznext{background:var(--water);color:light-dark(#fff,#04161c);box-shadow:none;min-width:150px}
+.verdict{font-size:22px;font-weight:800;font-stretch:108%;margin:14px 0 4px}
 @media(prefers-reduced-motion:reduce){.prog i{transition:none}}
 </style>
 </head>
@@ -138,7 +152,14 @@ details summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;alig
   </div>
   <p class="small mute" id="micinfo" style="margin-top:10px">The app asks the browser to turn off echo cancellation, noise suppression and auto gain. What the browser actually allowed shows here after the first run.</p>
   <button id="mic">Find which mic is listening</button>
-  <p class="small mute" style="margin-top:8px">Gently tap the top edge, the bottom edge and the back of the phone when asked, three taps each. The loudest spot is the mic in use: put that end deepest in the funnel.</p>
+  <p class="small mute" style="margin-top:8px">After you press it, a step-by-step guide shows up right here. It asks you to tap the top edge, the bottom edge and the back of the phone, three taps each, and counts each tap it hears. Press Next when you're ready for the next spot. The spot that sounds loudest is nearest the mic in use: put that end deepest in the funnel.</p>
+  <div class="wiz" id="wiz" hidden>
+    <p class="wizstep" id="wizstep"></p>
+    <div class="wizrow"><svg id="wizphone" viewBox="0 0 64 118" aria-hidden="true"></svg><p class="wizbig" id="wizbig" aria-live="assertive"></p></div>
+    <div class="dots" id="wizdots" aria-hidden="true"></div>
+    <p class="wizmsg small" id="wizmsg" aria-live="polite"></p>
+    <div class="row" style="justify-content:center"><button id="wiznext" class="primary">Next spot</button><button id="wizstop">Stop</button></div>
+  </div>
   <div id="micres"></div>
 </section>
 
@@ -255,7 +276,18 @@ const ev=peaks(e,0,n,Math.round(.25*sr),.3,6).sort((p,q)=>p-q);if(!ev.length)ret
 for(const i of ev){const on=[];for(let c=0;c<m;c++){let pk=0;for(let j=Math.max(0,i-w);j<Math.min(n,i+w);j++)pk=Math.max(pk,Math.abs(chs[c][a+j]));lv[c]+=pk/ev.length;
 let t=Math.max(0,i-3*w);while(t<i+w&&Math.abs(chs[c][a+t])<.3*pk)t++;on.push(t)}if(m>1)lead.push((on[0]-on[1])/sr*1000)}
 return{taps:ev.length,db:lv.map(v=>20*Math.log10(v+1e-9)),lead:lead.length?median(lead):null}}
-return{fft,sweep,PINGS,matched,peaks,analyze,refine,speed,synth,median,tapLevels}})();
+/* live tap detector, fed block by block. Learns the background level, then fires once per sharp jump. */
+function TapDetector(sr,o={}){const k=o.factor||6,minAbs=o.minAbs||0.008,gap=Math.round((o.gap||.35)*sr);let noise=null,last=-1e12,armed=false;
+return{arm(){armed=true},get noise(){return noise},push(chs,start){let m=0,mi=0;const n=chs[0].length;for(const c of chs)for(let i=0;i<n;i++){const v=Math.abs(c[i]);if(v>m){m=v;mi=i}}const idx=start+mi;
+if(noise==null){noise=m;return null}if(armed&&m>Math.max(k*noise,minAbs)&&idx-last>gap){last=idx;return{idx,level:m}}
+if(idx-last>gap&&m<3*noise+1e-6)noise=.9*noise+.1*m;else if(idx-last>gap)noise=Math.min(noise*1.02+1e-6,m);return null}}}
+/* levels per channel around taps already located (sample indices) */
+function levelsAt(chs,sr,idxs){const m=chs.length,n=chs[0].length,w=Math.round(.005*sr),s=Math.round(.03*sr),lv=new Array(m).fill(0),lead=[],per=[];let used=0;
+for(const i0 of idxs){let i=i0,b=-1;for(let j=Math.max(0,i0-s);j<Math.min(n,i0+s);j++){let v=0;for(const c of chs)v=Math.max(v,Math.abs(c[j]));if(v>b){b=v;i=j}}
+const on=[],pk=[];for(let c=0;c<m;c++){let p=0;for(let j=Math.max(0,i-w);j<Math.min(n,i+w);j++)p=Math.max(p,Math.abs(chs[c][j]));pk.push(p);let t=Math.max(0,i-3*w);while(t<i+w&&Math.abs(chs[c][t])<.3*p)t++;on.push(t)}
+pk.forEach((p,c)=>lv[c]+=p);per.push(pk.map(p=>20*Math.log10(p+1e-9)));if(m>1)lead.push((on[0]-on[1])/sr*1000);used++}
+if(!used)return null;return{taps:used,db:lv.map(v=>20*Math.log10(v/used+1e-9)),per,lead:lead.length?median(lead):null}}
+return{fft,sweep,PINGS,matched,peaks,analyze,refine,speed,synth,median,tapLevels,TapDetector,levelsAt}})();
 </script>
 
 <script>
@@ -355,9 +387,9 @@ $('micinfo').textContent=`Browser gave: ${[onoff('echoCancellation','echo cancel
 listDevices(st.deviceId);return{stream,settings:st}}
 async function listDevices(cur){try{const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput');const sel=$('dev'),keep=S.dev;
 sel.innerHTML='<option value="">Default microphone</option>'+ds.filter(d=>d.deviceId&&d.deviceId!=='default').map((d,i)=>`<option value="${esc(d.deviceId)}">${esc(d.label||'Microphone '+(i+1))}</option>`).join('');sel.value=keep&&[...sel.options].some(o=>o.value===keep)?keep:''}catch(e){}}
-function startRec(ctx,stream){const src=ctx.createMediaStreamSource(stream),proc=ctx.createScriptProcessor(4096,2,1),mute=ctx.createGain(),c0=[],c1=[];let len=0;mute.gain.value=0;
-proc.onaudioprocess=e=>{const b=e.inputBuffer;c0.push(new Float32Array(b.getChannelData(0)));c1.push(new Float32Array(b.numberOfChannels>1?b.getChannelData(1):b.getChannelData(0)));len+=b.length};src.connect(proc);proc.connect(mute);mute.connect(ctx.destination);
-return{len:()=>len,stop(){proc.disconnect();src.disconnect();stream.getTracks().forEach(t=>t.stop());const join=a=>{const x=new Float32Array(len);let o=0;for(const ch of a){x.set(ch,o);o+=ch.length}return x};const a0=join(c0),a1=join(c1);let same=true;for(let i=0;i<len;i+=7)if(a0[i]!==a1[i]){same=false;break}return same?[a0]:[a0,a1]}}}
+function startRec(ctx,stream,node){const src=node||ctx.createMediaStreamSource(stream),proc=ctx.createScriptProcessor(2048,2,1),mute=ctx.createGain(),c0=[],c1=[];let len=0;mute.gain.value=0;const r={onblock:null};
+proc.onaudioprocess=e=>{const b=e.inputBuffer,a0=new Float32Array(b.getChannelData(0)),a1=new Float32Array(b.numberOfChannels>1?b.getChannelData(1):b.getChannelData(0));c0.push(a0);c1.push(a1);const st=len;len+=b.length;if(r.onblock)try{r.onblock([a0,a1],st)}catch(err){}};src.connect(proc);proc.connect(mute);mute.connect(ctx.destination);
+return Object.assign(r,{len:()=>len,stop(){proc.disconnect();src.disconnect();if(stream)stream.getTracks().forEach(t=>t.stop());const join=a=>{const x=new Float32Array(len);let o=0;for(const ch of a){x.set(ch,o);o+=ch.length}return x};const a0=join(c0),a1=join(c1);let same=true;for(let i=0;i<len;i+=7)if(a0[i]!==a1[i]){same=false;break}return same?[a0]:[a0,a1]}})}
 function pickCh(chs){if(chs.length===1)return chs[0];if(S.ch==='0')return chs[0];if(S.ch==='1')return chs[1]||chs[0];const n=chs[0].length,x=new Float32Array(n);for(const c of chs)for(let i=0;i<n;i++)x[i]+=c[i]/chs.length;return x}
 const micErr=e=>note(e.name==='NotAllowedError'||e.name==='SecurityError'?'Microphone permission wasn\'t granted. Allow it for this site in your browser\'s settings, then try again. "Record with another app" below also works.':e.name==='NoMic'?'This browser doesn\'t offer microphone access. "Record with another app" below still works.':'The microphone didn\'t start: '+e.message);
 
@@ -368,19 +400,63 @@ if(taps)status('Tap the funnel firmly each time the prompt says Tap now.');await
 const chs=rec.stop(),sr=ctx.sampleRate;ctx.close();finish(pickCh(chs),sr,n,taps?'Tap run':'Live run')}
 catch(e){if(stream)stream.getTracks().forEach(t=>t.stop());if(ctx)ctx.close();busy=false;setBusy();bar(0);prompt('');micErr(e);status('Not started.')}};
 
-$('mic').onclick=async()=>{if(busy)return;readInputs();note('');busy=true;setBusy();$('micres').innerHTML='';let ctx,stream,rec;
-const spots=[['top edge','Tap gently near the TOP edge, 3 times'],['bottom edge','Tap gently near the BOTTOM edge, 3 times'],['back','Tap gently on the BACK, near the camera, 3 times']],secs=4;
-try{ctx=audioCtx();await ctx.resume();({stream}=await getStream());rec=startRec(ctx,stream);await wait(400);const marks=[];
-for(let s=0;s<spots.length;s++){prompt(spots[s][1],true);const a=rec.len(),t0=performance.now();while(performance.now()-t0<secs*1000){bar((s+(performance.now()-t0)/1000/secs)/spots.length);status(`${Math.ceil(secs-(performance.now()-t0)/1000)} s left for the ${spots[s][0]}`);await wait(100)}marks.push([a,rec.len()])}
-prompt('');const chs=rec.stop(),sr=ctx.sampleRate;ctx.close();bar(1);
-const res=marks.map(([a,b])=>W.tapLevels(chs,sr,Math.min(a,chs[0].length),Math.min(b,chs[0].length)));const m=chs.length;
-const rows=spots.map((s,i)=>{const r=res[i];return`<tr><td>${s[0]}</td>${r?r.db.map(d=>`<td>${fmt(d,1)} dB</td>`).join('')+(m>1?`<td>${r.lead==null?'':(r.lead<0?'Ch 1 first by ':'Ch 2 first by ')+fmt(Math.abs(r.lead),2)+' ms'}</td>`:'')+`<td>${r.taps}</td>`:`<td colspan="${m+(m>1?2:1)}">no taps heard</td>`}</tr>`}).join('');
-let out='';const ok=res.map((r,i)=>r?i:-1).filter(i=>i>=0);
-for(let ch=0;ch<m;ch++){if(!ok.length)break;const sorted=[...ok].sort((p,q)=>res[q].db[ch]-res[p].db[ch]),best=sorted[0],margin=sorted.length>1?res[best].db[ch]-res[sorted[1]].db[ch]:null;
-out+=`<p>${m>1?'Channel '+(ch+1):'The mic in use'} is nearest the <b>${spots[best][0]}</b>${margin!=null?`, ${fmt(margin,1)} dB louder there than at the ${esc(spots[sorted[1]][0])}`:''}.${margin!=null&&margin<3?' That gap is small, so try again with taps of equal strength.':''}</p>`}
-$('micres').innerHTML=`<table class="mt"><thead><tr><th>Tapped</th>${m>1?'<th>Ch 1</th><th>Ch 2</th><th>Arrived</th>':'<th>Level</th>'}<th>Taps</th></tr></thead><tbody>${rows}</tbody></table>${out||'<p>No taps were heard. Tap a little harder and try again.</p>'}<p class="small mute">${m>1?'The browser gave two separate channels.':'The browser gave one channel, so only one mic is heard at a time. Pick another Input above to test it.'}</p>`;
+/* mic finder: a guided, one-spot-at-a-time tap test */
+const SPOTS=[{key:'top',name:'top edge',big:'Tap the TOP edge of the phone',hint:'Tap firmly with a fingertip or fingernail on the top edge.'},
+{key:'bottom',name:'bottom edge',big:'Tap the BOTTOM edge of the phone',hint:'Tap on the bottom edge, near the charging port.'},
+{key:'back',name:'back',big:'Tap the BACK of the phone, by the camera',hint:'Tap on the back, right next to the camera bump.'}];
+const TAPS=3,TAP_WAIT=8000,MAXTAPS=8;let wizNext=false;
+function phoneSvg(spot){const hi='style="fill:var(--water)"',lo='style="fill:var(--line)"';
+return `<rect x="6" y="3" width="52" height="112" rx="9" style="fill:var(--panel);stroke:var(--mute)" stroke-width="3"/>`+
+`<rect x="14" y="0" width="36" height="7" rx="3" ${spot==='top'?hi:lo}/><rect x="14" y="111" width="36" height="7" rx="3" ${spot==='bottom'?hi:lo}/>`+
+`<circle cx="44" cy="20" r="${spot==='back'?9:6}" ${spot==='back'?hi:lo}/>${spot==='back'?'<text x="32" y="70" text-anchor="middle" font-size="11" font-weight="700" style="fill:var(--mute)">back</text>':''}`}
+let wizStop=false,wizWake=null;
+const wiz={show(on){$('wiz').hidden=!on},step(t){$('wizstep').textContent=t},big(t){$('wizbig').textContent=t},msg(t,warn){const m=$('wizmsg');m.textContent=t||'';m.classList.toggle('warn',!!warn)},
+phone(sp){$('wizphone').innerHTML=phoneSvg(sp)},dots(n,on){$('wizdots').innerHTML=Array.from({length:n},(_,i)=>`<i class="${i<on?'on':''}"></i>`).join('')},
+flash(){const w=$('wiz');w.classList.add('hit');setTimeout(()=>w.classList.remove('hit'),180)}};
+const sleep=ms=>new Promise(r=>{const t=setTimeout(r,ms);wizWake=()=>{clearTimeout(t);r()}});
+function waitTap(q,ms){return new Promise(res=>{if(q.length)return res(q.shift());const t=setTimeout(()=>{q.waiter=null;res(null)},ms);q.waiter=v=>{clearTimeout(t);q.waiter=null;res(v)};wizWake=()=>{clearTimeout(t);q.waiter=null;res(null)}})}
+function simSource(ctx){/* ?simtaps: synthetic taps instead of the mic, for testing the guide. play(i) sends three taps for spot i */const sr=ctx.sampleRate,g=[[1,.22],[.22,1],[.5,.45]],mix=ctx.createGain();mix.channelCount=2;mix.channelCountMode='explicit';mix.channelInterpretation='discrete';
+let s=11;const rnd=()=>(s=(s*16807)%2147483647)/2147483647,nb=ctx.createBuffer(2,sr*2,sr);for(let c=0;c<2;c++){const d=nb.getChannelData(c);for(let i=0;i<d.length;i++)d[i]=.002*(rnd()-.5)}
+const ns=ctx.createBufferSource();ns.buffer=nb;ns.loop=true;ns.connect(mix);ns.start();
+const tap=new Float32Array(Math.round(.05*sr));for(let j=0;j<tap.length;j++){const t=j/sr;tap[j]=.6*Math.exp(-t/.004)*Math.sin(2*Math.PI*900*t)+.3*Math.exp(-t/.002)*Math.sin(2*Math.PI*2300*t)}
+return{node:mix,play(i){const sp=g[i]||g[0],b=ctx.createBuffer(2,Math.round(4*sr),sr),L=b.getChannelData(0),R=b.getChannelData(1),d=sp[0]>sp[1]?3:sp[1]>sp[0]?-3:0;
+for(let k=0;k<3;k++){const i0=Math.round((.5+k*1.1)*sr)+5;for(let j=0;j<tap.length;j++){L[i0+j]+=sp[0]*tap[j];R[i0+j+d]+=sp[1]*tap[j]}}const src=ctx.createBufferSource();src.buffer=b;src.connect(mix);src.start()}}}
+$('wizstop').onclick=()=>{wizStop=true;if(wizWake)wizWake()};$('wiznext').onclick=()=>{wizNext=true;if(wizWake)wizWake()};
+$('mic').onclick=async()=>{if(busy)return;readInputs();note('');busy=true;setBusy();$('micres').innerHTML='';wizStop=false;let ctx,stream,rec;
+const sim=/[?&]simtaps/.test(location.search);
+wiz.show(true);wiz.step('Getting ready');wiz.big(sim?'Simulated taps':'Allow the microphone if asked');wiz.msg('');wiz.dots(0,0);wiz.phone('');$('wizstop').hidden=false;$('wiznext').hidden=true;$('wiz').scrollIntoView({behavior:'smooth',block:'center'});
+try{ctx=audioCtx();await ctx.resume();try{if(navigator.audioSession)navigator.audioSession.type='play-and-record'}catch(e){}
+let simS=null;if(sim){simS=simSource(ctx);rec=startRec(ctx,null,simS.node)}else{({stream}=await getStream());rec=startRec(ctx,stream)}
+const sr=ctx.sampleRate,det=W.TapDetector(sr),q=[];rec.onblock=(chs,st)=>{const t=det.push(chs,st);if(t){if(q.waiter)q.waiter(t);else q.push(t)}};
+wiz.step('Getting ready');wiz.big('Stay quiet for a moment');wiz.msg('Listening to the background so taps stand out.');await sleep(1500);
+if(wizStop)throw{name:'Stopped'};det.arm();q.length=0;const got=[];
+for(let si=0;si<SPOTS.length&&!wizStop;si++){const sp=SPOTS[si],idx=[],last=si===SPOTS.length-1;wizNext=false;q.length=0;
+wiz.step(`Spot ${si+1} of ${SPOTS.length}`);wiz.big(sp.big);wiz.phone(sp.key);wiz.dots(TAPS,0);wiz.msg(`Tap 1 of ${TAPS}. ${sp.hint}`);
+if(simS)simS.play(si);const nb=$('wiznext');nb.hidden=false;nb.textContent=last?'See results':'Next spot';
+while(!wizStop&&!wizNext){const t=await waitTap(q,TAP_WAIT);if(wizStop||wizNext)break;
+if(t){if(idx.length<MAXTAPS)idx.push(t.idx);wiz.dots(TAPS,Math.min(TAPS,idx.length));wiz.flash();
+wiz.msg(idx.length<TAPS?`Heard it. Tap ${idx.length+1} of ${TAPS}, about as hard as before.`:`Heard ${idx.length} taps. Tap more if you like, or press ${last?'See results':'Next spot'}.`)}
+else wiz.msg(idx.length<TAPS?`I haven't heard tap ${idx.length+1} yet. Tap a little harder, right on the ${sp.name}. You can also press ${last?'See results':'Next spot'} to skip it.`:`Ready when you are: press ${last?'See results':'Next spot'}.`,idx.length<TAPS)}
+got.push(idx)}
+$('wiznext').hidden=true;
+const chs=rec.stop();ctx.close();ctx=null;if(wizStop)throw{name:'Stopped'};
+const res=got.map(ix=>ix.length?W.levelsAt(chs,sr,ix):null),m=chs.length;showMicResult(res,m);
+wiz.step('Done');wiz.big('Mic test finished');wiz.phone('');wiz.dots(0,0);wiz.msg('Your result is below.');$('wizstop').hidden=true;$('micres').scrollIntoView({behavior:'smooth',block:'start'})}
+catch(e){if(rec)try{rec.stop()}catch(_){}if(stream)stream.getTracks().forEach(t=>t.stop());if(ctx)ctx.close();
+if(e&&e.name==='Stopped'){wiz.step('Stopped');wiz.big('Mic test stopped');wiz.msg('Press the button again to start over.');wiz.dots(0,0);wiz.phone('');$('wizstop').hidden=true}else{wiz.show(false);micErr(e)}}
+busy=false;setBusy()};
+function showMicResult(res,m){const ok=res.map((r,i)=>r?i:-1).filter(i=>i>=0);
+if(!ok.length){$('micres').innerHTML='<p class="verdict">No taps were heard.</p><p>Tap a little harder and try again. If the phone is in a case, tap where the case is thin.</p>';return}
+const verdicts=[];for(let ch=0;ch<m;ch++){const sorted=[...ok].sort((p,q)=>res[q].db[ch]-res[p].db[ch]),best=sorted[0],margin=sorted.length>1?res[best].db[ch]-res[sorted[1]].db[ch]:null;verdicts.push({ch,best,margin,second:sorted[1]})}
+const head=m>1?verdicts.map(v=>`Channel ${v.ch+1} is the mic nearest the <b>${SPOTS[v.best].name}</b>.`).join('<br>'):`The mic in use is nearest the <b>${SPOTS[verdicts[0].best].name}</b>.`;
+const sure=verdicts.every(v=>v.margin==null||v.margin>=3);
+const detail=verdicts.map(v=>v.margin==null?'':`${m>1?'Channel '+(v.ch+1)+': ':''}${fmt(v.margin,1)} dB louder there than at the ${SPOTS[v.second].name}.`).filter(Boolean).join(' ');
+const advice=m>1?`Pick the channel to use above, then put that mic's end deepest in the funnel.`:`Put the ${SPOTS[verdicts[0].best].key==='back'?'back, near the camera,':SPOTS[verdicts[0].best].name} deepest in the funnel.`;
+const rows=SPOTS.map((sp,i)=>{const r=res[i];return`<tr><td>${sp.name}</td>${r?r.db.map(d=>`<td>${fmt(d,1)} dB</td>`).join('')+(m>1?`<td>${r.lead==null?'':(r.lead<0?'Ch 1 first by ':'Ch 2 first by ')+fmt(Math.abs(r.lead),2)+' ms'}</td>`:'')+`<td>${r.taps}</td>`:`<td colspan="${m+(m>1?2:1)}">no taps heard</td>`}</tr>`}).join('');
+$('micres').innerHTML=`<p class="verdict">${head}</p><p>${advice} ${detail}${sure?'':' The difference is small, so run the test again with taps of equal strength to be sure.'}</p>
+<table class="mt"><thead><tr><th>Tapped</th>${m>1?'<th>Ch 1</th><th>Ch 2</th><th>Arrived</th>':'<th>Level</th>'}<th>Taps</th></tr></thead><tbody>${rows}</tbody></table>
+<p class="small mute">${m>1?'The browser gave two separate channels, so each mic is shown on its own.':'The browser gave one channel, so only the mic it picked is heard. If the Input list above has more than one, pick another and run the test again.'}</p>`;
 status('Mic test done.')}
-catch(e){if(stream)stream.getTracks().forEach(t=>t.stop());if(ctx)ctx.close();prompt('');bar(0);micErr(e);status('Not started.')}busy=false;setBusy()};
 
 $('play').onclick=async()=>{if(busy)return;readInputs();busy=true;setBusy();let ctx;try{ctx=audioCtx();await ctx.resume();const iv=interval(),n=S.pings,total=schedule(ctx,n,iv)+0.3;await countdown(total,n,iv,false);status(`Played ${n} pings, ${fmt(iv,2)} s apart. Now stop your recording and load it.`)}catch(e){note('Sound didn\'t play: '+e.message)}if(ctx)ctx.close();bar(0);busy=false;setBusy()};
 
